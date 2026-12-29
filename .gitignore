@@ -1,0 +1,230 @@
+# OS and editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp
+.atom/
+.history/
+.svn/
+
+# IntelliJ / Android Studio
+*.iml
+*.ipr
+*.iws
+.idea/
+!.idea/runConfigurations/
+
+# VS Code personal workspace state
+.vscode/*
+!.vscode/extensions.json
+
+# Flutter / Dart / Pub generated files
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+**/doc/api/
+**/ios/Flutter/.last_build_id
+
+# Build, test and coverage outputs
+/build/
+/coverage/
+windows/flutter/ephemeral/
+*.pdb
+*.apk
+*.aab
+*.apks
+*.symbols
+app.*.symbols
+app.*.map.json
+
+# Android local/generated files
+/android/.gradle/
+/android/.kotlin/
+/android/.cxx/
+/android/captures/
+/android/local.properties
+/android/app/build/
+/android/app/debug/
+/android/app/profile/
+/android/app/release/
+/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+
+# Signing keys and local secrets
+key.properties
+**/key.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+# ...but the bundled CA bundle is part of the build: pubspec declares it as an
+# asset, so a clone without it fails `flutter analyze` (asset_does_not_exist) and
+# ships an app without the trust store it expects.
+!assets/certs/cacert.pem
+.env
+.env.*
+!.env.example
+*.cookie
+*.cookies
+*.token
+*.session
+*.secret
+
+# Runtime data copied from devices/emulators
+logs/
+*.log
+tingke.log
+downloads/
+download/
+Download/
+Downloads/
+!lib/features/download/
+!lib/features/download/**
+music/
+Music/
+local_music/
+!lib/features/local_music/
+!lib/features/local_music/**
+LocalMusic/
+playlists/
+exports/
+# Anchored to the repository root. Unanchored, `backup/` matched a directory of
+# that name at ANY depth and silently swallowed the source directory
+# `lib/features/backup/` (the whole backup/restore feature, which
+# `lib/core/router/app_router.dart` imports - so a fresh clone would not have
+# compiled). The negations below follow the precedent already set for
+# `local_music/` two lines up.
+/backup/
+/backups/
+!lib/features/backup/
+!lib/features/backup/**
+device_data/
+app_flutter/
+shared_prefs/
+databases/
+files/
+cache/
+cookies/
+sessions/
+tokens/
+account/
+accounts/
+*.db
+*.sqlite
+*.sqlite3
+*.hive
+*.hive.lock
+*.mp3
+*.flac
+*.wav
+*.m4a
+*.aac
+*.ogg
+*.opus
+*.ape
+*.wma
+*.lrc
+*.krc
+*.qrc
+*.m3u
+*.m3u8
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+*.bak
+*.backup
+*.jsonl
+*account*.json
+*accounts*.json
+*cookie*.json
+*cookies*.json
+*session*.json
+*sessions*.json
+*token*.json
+*tokens*.json
+
+# Agent planning docs that stay local
+#
+# PROJECT.md / CHANGELOG.md deliberately are NOT in this list any more: they carry
+# two of the seven version-sync points in AGENTS.md §2, and while they were
+# untracked neither CI nor a fresh clone could see them — `version_sync_test.dart`
+# could only check them "when present", which is how they drifted unnoticed.
+# `/docs/superpowers/` is still local-only.
+/docs/superpowers/
+
+# Local migration or temporary work folders
+.build/
+.buildlog/
+.swiftpm/
+migrate_working_dir/
+
+# Android Gradle 构建产物
+android/build/
+
+# ZCode 会话规划文件
+.zcode/
+
+# 发布产物：APK / 安装器 / 便携 zip 通过 GitHub Release 上传，不进仓库
+# （真正的构建产物在 /build/ 下，这里再兜一层，防止手动拷到根目录时被误提交）
+/Tingke-Setup-*.exe
+/Tingke-*-win64-portable.zip
+/Tingke-*-*.apk
+/dist/
+/artifacts/
+
+# 误建的 Windows 控制台设备节点（`> CON` 之类的重定向会产生它，无法删除也无法提交）
+/CON
+
+# Local desktop runtime data and QA screenshots
+/.tingke_data/
+/.tingke_data_release/
+/.tingke_tmp/
+/.screenshots/
+
+# 安装器启动器的中间产物
+installer/launcher/payload.exe
+installer/launcher/*.obj
+installer/launcher/*.res
+installer/launcher/RC*
+# ── 隐私与本地环境（2026-12-09 审计补充）────────────────────────────────
+
+# 本机探针脚本：里面有绝对路径、崩溃转储位置、日志路径，属于本机环境信息，不进仓库
+/tool/probe/
+
+# 崩溃转储与链接器 map：map 文件里带绝对源码路径（D:\...\src\xxx.cpp）
+*.dmp
+*.mdmp
+*.hdmp
+*.map
+
+# Visual Studio / CMake 的本机文件（含用户目录、调试配置）
+.vs/
+CMakeUserPresets.json
+*.user
+*.suo
+*.ilk
+*.exp
+
+# 安装器启动器的链接产物
+installer/launcher/*.lib
+
+# 助手/编辑器会话目录：可能含完整对话记录与本机路径
+.claude/
+.cursor/
+.codex/
+
+# 探针原始输出（抓下来的接口响应），只保留人工整理过的 .md
+/docs/research/out/
+
+# WorkBuddy/agent session and project memory (local only)
+.workbuddy-ai/
+
+# Local Gradle tooling copy build outputs
+tooling/flutter_gradle/.gradle/
+tooling/flutter_gradle/.kotlin/
+tooling/flutter_gradle/build/

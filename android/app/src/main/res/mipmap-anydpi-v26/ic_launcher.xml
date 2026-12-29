@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Adaptive layers for the deep-background TK icon:
+  background = solid #171616 (values/colors.xml)
+  foreground = transparent PNG containing only the cream TK artwork.
+
+  The foreground is already authored at the adaptive scale (logo inside the
+  72/108 visible area), so reference it directly without an inset wrapper.
+  pubspec.yaml sets adaptive_icon_foreground_inset: 0 so regenerating with
+  flutter_launcher_icons does not shrink the mark.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background"/>
+    <foreground android:drawable="@drawable/ic_launcher_foreground"/>
+</adaptive-icon>

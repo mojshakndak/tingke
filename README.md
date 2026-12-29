@@ -1,2 +1,8 @@
-# tingke
-这是一个音乐播放器，支持网易云酷狗和QQ音乐三端登陆，同时内置计时器功能
+# 听刻 Tingke
+
+个人自用的安卓音乐与专注计时 App，只接入酷狗。底栏为「发现 / 计时器 / 账号」。收藏、已保存歌单和专注记录都由听刻保存在本机。
+
+- 入口：`lib/main.dart`，页面路由在 `lib/tingke/app/tingke_app.dart`。
+- 工程包名 `tingke`，Android 应用 ID 和代码命名空间均为 `com.tingke.music`。
+- 构建方法见 [本机维护说明](docs/maintenance.md)。
+- 上游版权和使用许可见 [LICENSE](LICENSE)。
