@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -163,29 +164,57 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
     Duration position,
     Duration duration,
   ) {
-    return Container(
-      height: 64,
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest
-            .withValues(alpha: 0.92),
-        boxShadow: [
-          BoxShadow(
-            color: Theme.of(context).shadowColor.withValues(alpha: 0.08),
-            blurRadius: 8,
-            offset: const Offset(0, -2),
-          ),
-        ],
-      ),
-      child: Column(
-        children: [
-          _buildProgress(context, position, duration, minHeight: 2),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: _buildRow(context, ref, song, isPlaying, coverSize: 44),
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Container(
+          height: 64,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: dark
+                  ? [
+                      Colors.white.withValues(alpha: 0.10),
+                      Colors.white.withValues(alpha: 0.05),
+                    ]
+                  : [
+                      Colors.white.withValues(alpha: 0.62),
+                      Colors.white.withValues(alpha: 0.40),
+                    ],
             ),
+            border: Border(
+              top: BorderSide(
+                color: Colors.white.withValues(alpha: dark ? 0.16 : 0.7),
+              ),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Theme.of(context).shadowColor.withValues(alpha: 0.10),
+                blurRadius: 12,
+                offset: const Offset(0, -2),
+              ),
+            ],
           ),
-        ],
+          child: Column(
+            children: [
+              _buildProgress(context, position, duration, minHeight: 2),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: _buildRow(
+                    context,
+                    ref,
+                    song,
+                    isPlaying,
+                    coverSize: 44,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

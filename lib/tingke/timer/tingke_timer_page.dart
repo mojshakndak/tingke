@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../glass/tingke_glass.dart';
 import '../l10n/tingke_strings.dart';
 import 'focus_timer.dart';
 import 'focus_history_calendar_widget.dart';
@@ -64,9 +65,8 @@ class TingkeTimerPage extends ConsumerWidget {
         _SummaryRow(history: timer.history),
         const SizedBox(height: 16),
         // 累计专注统计卡片
-        Card(
-          margin: EdgeInsets.zero,
-          color: cs.surfaceContainerLow,
+        TingkeGlassPanel(
+          padding: EdgeInsets.zero,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
             child: Column(
@@ -120,7 +120,8 @@ class TingkeTimerPage extends ConsumerWidget {
             child: Center(child: CircularProgressIndicator()),
           )
         else if (timer.sessions.isEmpty)
-          Card(
+          TingkeGlassPanel(
+            padding: EdgeInsets.zero,
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Row(
@@ -139,8 +140,8 @@ class TingkeTimerPage extends ConsumerWidget {
             ),
           )
         else
-          Card(
-            clipBehavior: Clip.antiAlias,
+          TingkeGlassPanel(
+            padding: EdgeInsets.zero,
             child: Column(
               children: [
                 for (var i = 0; i < timer.sessions.length && i < 12; i++) ...[
@@ -212,10 +213,8 @@ class _TimerCard extends StatelessWidget {
             timer.hasProgress ||
             (timer.mode == FocusTimerMode.pomodoro && isBreak));
 
-    return Card(
-      margin: EdgeInsets.zero,
-      color: cs.surfaceContainerLow,
-      clipBehavior: Clip.antiAlias,
+    return TingkeGlassPanel(
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 22, 16, 20),
         child: Column(
@@ -473,8 +472,8 @@ class _StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
+    return TingkeGlassPanel(
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
         child: Column(

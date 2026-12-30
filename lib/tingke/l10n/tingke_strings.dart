@@ -9,6 +9,7 @@ class Tk {
   static const appTagline = '听歌，也记录专注';
 
   static const navDiscover = '发现';
+  static const navTogether = '一起听';
   static const navTimer = '计时器';
   static const navAccount = '账号';
 
@@ -231,4 +232,109 @@ class Tk {
   static const unknownArtist = '未知歌手';
   static const topBadge = 'TOP 100';
   static const rankingRefresh = '刷新排行榜';
+
+  // 一起听
+  static const togetherTitle = '一起听';
+  static const togetherIntro = '两台手机连接同一 Wi-Fi 或热点，输入房间码就能一起听歌、聊天';
+  static const togetherNickname = '昵称';
+  static const togetherNicknameHint = '对方看到的名字，不填会随机生成';
+  static const togetherCreateRoom = '创建房间';
+  static const togetherJoinTitle = '加入房间';
+  static const togetherCodeLabel = '房间码';
+  static const togetherCodeHint = '输入 4 位房间码';
+  static const togetherJoin = '加入房间';
+  static const togetherJoinHint = '需要对方已创建房间，且两台手机在同一 Wi-Fi 或热点下';
+  static const togetherManualToggle = '找不到房间？手动输入房主地址';
+  static const togetherManualLabel = '房主地址（IP:端口）';
+  static const togetherManualHint = '例如 192.168.43.1:47812';
+  static const togetherManualInvalid = '地址格式不正确，请输入 IP:端口';
+  static const togetherLeave = '退出房间';
+  static const togetherLeaveConfirmTitle = '退出一起听？';
+  static const togetherLeaveConfirmBody = '本次一起听记录会保存到本机，之后可以在记录里查看。';
+  static const togetherRoomCode = '房间码';
+  static const togetherWaitingPeer = '等待对方输入房间码加入…';
+  static const togetherPeerJoined = '对方已加入';
+  static const togetherPeerLeft = '对方已离开，等待重新加入…';
+  static const togetherSameNetworkHint = '让对方连接同一 Wi-Fi 或热点，然后输入上面的房间码';
+  static const togetherManualAddress = '手动地址';
+  static const togetherMembers = '房间成员';
+  static const togetherHostBadge = '房主';
+  static const togetherGuestBadge = '成员';
+  static const togetherNowPlaying = '一起在听';
+  static const togetherNothingPlaying = '还没有播放歌曲，去播放器点一首吧';
+  static const togetherBothCanControl = '双方都可以在播放器切歌、快进或暂停';
+  static const togetherSyncPending = '正在同步播放状态…';
+  static const togetherChatTitle = '聊天';
+  static const togetherChatEmpty = '发条消息打个招呼吧';
+  static const togetherChatHint = '说点什么…';
+  static const togetherSend = '发送';
+  static const togetherHistoryTitle = '一起听记录';
+  static const togetherHistoryEmpty = '还没有一起听记录';
+  static const togetherHistoryChatCount = '条聊天';
+  static const togetherHistorySongCount = '首歌';
+  static const togetherHistoryEvents = '查看详情';
+  static const togetherHistoryDetailTitle = '本次记录';
+  static const togetherRoleHost = '我是房主';
+  static const togetherRoleGuest = '我是成员';
+  static const togetherWithPeer = '和';
+  static const togetherGuestPrefix = '听众';
+
+  // 设置（框架）
+  static const settingsTitle = '设置';
+  static const settingsBack = '返回';
+  static const settingsPlaceholderTitle = '设置功能建设中';
+  static const settingsPlaceholderBody = '这里会作为听刻的设置入口，后续再加入外观、播放、存储等具体选项。';
+  static const settingsPlaybackOrderTitle = '第一顺位播放源';
+  static const settingsPlaybackOrderHint = '播放失败时按此顺序自动切换到下一个音源';
+  static const settingsSearchOrderTitle = '第一顺位搜索源';
+  static const settingsSearchOrderHint = '搜索失败时按此顺序自动切换到下一个音源';
+  static const settingsRecommendationOrderTitle = '第一顺位推荐源';
+  static const settingsRecommendationOrderHint =
+      '为你推荐时按此顺序优先选用音源，第一顺位不可用时自动顺延下一个';
+  static const settingsFirstPriority = '第一顺位';
+  static const settingsMoveUp = '上移';
+  static const settingsMoveDown = '下移';
+  static const settingsMoreComing = '更多设置将陆续加入';
+  static const togetherNoPeer = '暂无对方昵称';
+  static const togetherEventJoin = '加入房间';
+  static const togetherEventLeave = '离开房间';
+  static const togetherEventChat = '聊天';
+  static const togetherEventPlaySong = '点歌';
+  static const togetherEventNext = '下一首';
+  static const togetherEventPrevious = '上一首';
+  static const togetherEventSeek = '快进';
+  static const togetherEventPlay = '继续播放';
+  static const togetherEventPause = '暂停';
+  static const togetherErrorNotFound = '没有找到房间，请确认对方已创建房间且在同一 Wi-Fi 或热点下';
+  static const togetherErrorConnect = '连接房主失败，请确认在同一网络后重试';
+  static const togetherErrorHostStart = '创建房间失败，请确认端口未被占用后重试';
+  static const togetherErrorDisconnected = '与房主的连接已断开';
+  static const togetherErrorRejectedFull = '房间已满';
+  static const togetherErrorRejectedVersion = '双方应用版本不一致，请升级后再试';
+  static const togetherErrorRejectedCode = '房间码不正确';
+  static const togetherErrorGeneric = '操作失败，请稍后重试';
+  static const togetherTransferWaiting = '本机无法播放，正在请求对方传歌…';
+  static const togetherTransferSending = '正在把歌曲传给对方…';
+  static const togetherTransferReceiving = '正在接收对方传来的歌曲…';
+  static const togetherTransferFailed = '歌曲传输失败，可重新切歌后再试';
+  static const togetherCacheTitle = '一起听缓存';
+  static const togetherCacheEmpty = '没有一起听缓存';
+  static const togetherCacheHint = '仅包含一起听时对方传来的歌曲临时文件，不影响正常听歌缓存与下载';
+  static const togetherClearCache = '清除缓存';
+  static const togetherClearCacheConfirmTitle = '清除一起听缓存？';
+  static const togetherClearCacheConfirmBody =
+      '只删除一起听过程中接收的歌曲临时文件，不会影响正常听歌缓存、离线下载和聊天记录。';
+  static const togetherClearCacheDone = '已清除一起听缓存';
+  static String togetherTransferUnavailable(String name) =>
+      name.isEmpty ? '对方也无法播放这首歌' : '对方也无法播放《$name》';
+  static String togetherSystemTransferDone(String name) =>
+      '已收到《$name》，正在播放';
+  static const togetherSystemJoined = '加入了房间';
+  static const togetherSystemLeft = '离开了房间';
+  static const togetherSystemSeek = '快进到了';
+  static const togetherSystemPlaySong = '点了';
+  static const togetherSystemNext = '切到了下一首';
+  static const togetherSystemPrevious = '切到了上一首';
+  static const togetherSystemPlay = '继续播放';
+  static const togetherSystemPause = '暂停了播放';
 }

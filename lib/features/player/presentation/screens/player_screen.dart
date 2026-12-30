@@ -8,7 +8,6 @@ import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../../../core/design/components/app_slider.dart';
 import '../../../../core/design/design_tokens.dart';
@@ -22,6 +21,7 @@ import '../../../download/presentation/widgets/download_button.dart';
 import '../../../library/presentation/providers/likes_provider.dart';
 import '../providers/player_provider.dart';
 import '../widgets/lyrics_display.dart';
+import '../widgets/playlist_cover_carousel.dart';
 import '../widgets/playback_options_sheet.dart';
 import '../widgets/playlist_picker_sheet.dart';
 import '../widgets/quality_bottom_sheet.dart';
@@ -167,6 +167,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     });
     // Only watch stable fields; position/duration read via Timer
     final song = ref.watch(playerProvider.select((s) => s.currentSong));
+    final playlist = ref.watch(playerProvider.select((s) => s.playlist));
+    final currentIndex = ref.watch(playerProvider.select((s) => s.currentIndex));
     final isPlaying = ref.watch(playerProvider.select((s) => s.isPlaying));
     final currentQuality = ref.watch(
       playerProvider.select((s) => s.currentQuality),
@@ -456,73 +458,21 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                                 key: const ValueKey(
                                                   'player_artwork_panel',
                                                 ),
-                                                width: artworkSlotSize,
+                                                width: double.infinity,
                                                 height: artworkSlotSize,
-                                                child: ClipRRect(
-                                                  borderRadius:
-                                                      BorderRadius.circular(12),
-                                                  child: song.coverUrl != null
-                                                      ? CachedNetworkImage(
-                                                          imageUrl:
-                                                              song.coverUrl!,
-                                                          width:
-                                                              artworkSlotSize,
-                                                          height:
-                                                              artworkSlotSize,
-                                                          memCacheWidth:
-                                                              (artworkSlotSize *
-                                                                      2)
-                                                                  .round(),
-                                                          fit: BoxFit.cover,
-                                                          placeholder: (_, _) => Container(
-                                                            width:
-                                                                artworkSlotSize,
-                                                            height:
-                                                                artworkSlotSize,
-                                                            color:
-                                                                AppColors.placeholder(
-                                                                  context,
-                                                                ),
-                                                            child: const Icon(
-                                                              Icons.music_note,
-                                                              size: 80,
-                                                            ),
-                                                          ),
-                                                          errorWidget: (_, _, _) => Container(
-                                                            width:
-                                                                artworkSlotSize,
-                                                            height:
-                                                                artworkSlotSize,
-                                                            color:
-                                                                AppColors.placeholder(
-                                                                  context,
-                                                                ),
-                                                            child: const Icon(
-                                                              Icons.music_note,
-                                                              size: 80,
-                                                            ),
-                                                          ),
-                                                        )
-                                                      : Container(
-                                                          width:
-                                                              artworkSlotSize,
-                                                          height:
-                                                              artworkSlotSize,
-                                                          color:
-                                                              AppColors.placeholder(
-                                                                context,
-                                                              ),
-                                                          child: Icon(
-                                                            Icons.music_note,
-                                                            size: 80,
-                                                            color:
-                                                                Theme.of(
-                                                                      context,
-                                                                    )
-                                                                    .colorScheme
-                                                                    .outline,
-                                                          ),
+                                                child: PlaylistCoverCarousel(
+                                                  songs: playlist.isNotEmpty
+                                                      ? playlist
+                                                      : <Song>[song],
+                                                  currentIndex: currentIndex >= 0
+                                                      ? currentIndex
+                                                      : 0,
+                                                  onSongSelected: (index) =>
+                                                      unawaited(
+                                                        notifier.playAtIndex(
+                                                          index,
                                                         ),
+                                                      ),
                                                 ),
                                               ),
                                               const SizedBox(height: 20),

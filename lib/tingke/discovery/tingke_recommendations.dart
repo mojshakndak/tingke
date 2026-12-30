@@ -6,6 +6,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:tingke/features/library/presentation/providers/likes_provider.dart';
 import 'package:tingke/features/search/presentation/providers/aggregated_search_provider.dart';
 import 'package:tingke/features/stats/presentation/providers/listening_stats_provider.dart';
+import 'package:tingke/core/source_priority/source_priority.dart';
 import 'package:tingke/models/album.dart';
 import 'package:tingke/models/artist.dart';
 import 'package:tingke/models/platform_type.dart';
@@ -420,12 +421,26 @@ final tingkeRecommendationsProvider =
     ) {
       return TingkeRecommendations(
         search: (query, {required page, required limit}) async {
+          final order = ref.read(sourcePriorityProvider).recommendationOrder;
           final platforms = PlatformRegistry.all
               .where((platform) => platform.platformType.isMusicService)
               .toList();
           if (platforms.isEmpty) return const [];
+          int rank(PlatformType type) {
+            final index = order.indexOf(type);
+            return index < 0 ? order.length : index;
+          }
+
+          final indexed = platforms.asMap().entries.toList()
+            ..sort((a, b) {
+              final diff = rank(a.value.platformType).compareTo(
+                rank(b.value.platformType),
+              );
+              return diff != 0 ? diff : a.key.compareTo(b.key);
+            });
+          final orderedPlatforms = [for (final entry in indexed) entry.value];
           final results = await Future.wait(
-            platforms.map((platform) async {
+            orderedPlatforms.map((platform) async {
               try {
                 return await platform.search(
                   query,
@@ -437,7 +452,12 @@ final tingkeRecommendationsProvider =
               }
             }),
           );
-          final merged = mergeSearchSongs(results.expand((songs) => songs));
+          // 按推荐源顺序合并：同一首歌优先取第一顺位平台的版本；
+          // 第一顺位搜索失败时其余平台的结果照常返回。
+          final merged = mergeSearchSongs(
+            results.expand((songs) => songs),
+            priority: order,
+          );
           return merged
               .map((item) => item.primary)
               .take(limit)

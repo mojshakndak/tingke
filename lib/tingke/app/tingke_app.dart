@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,8 +19,11 @@ import 'package:tingke/models/platform_type.dart';
 
 import '../account/tingke_account_page.dart';
 import '../discovery/tingke_discover_page.dart';
+import '../glass/tingke_glass.dart';
 import '../l10n/tingke_strings.dart';
 import '../timer/focus_timer.dart';
+import '../settings/tingke_settings_page.dart';
+import '../together/tingke_together_page.dart';
 import '../timer/tingke_timer_page.dart';
 
 const Color _tingkeSeed = Color(0xFF0B7A75);
@@ -55,6 +59,10 @@ GoRouter createTingkeRouter() {
         path: '/import-playlist',
         builder: (context, state) => const ImportPlaylistPage(),
       ),
+      GoRoute(
+        path: '/settings',
+        builder: (context, state) => const TingkeSettingsPage(),
+      ),
     ],
   );
 }
@@ -65,12 +73,29 @@ ThemeData _tingkeTheme(Brightness brightness) {
   final base = brightness == Brightness.light
       ? AppTheme.light(seedColor: _tingkeSeed)
       : AppTheme.dark(seedColor: _tingkeSeed);
-  final surface = ColorScheme.fromSeed(
-    seedColor: _tingkeSeed,
-    brightness: brightness,
-  ).surface;
+  final dark = brightness == Brightness.dark;
+  final cardFill = dark
+      ? Colors.white.withValues(alpha: 0.075)
+      : Colors.white.withValues(alpha: 0.46);
   return withDesignTokens(
-    base.copyWith(scaffoldBackgroundColor: surface),
+    base.copyWith(
+      // 全局极光背景由 MaterialApp.builder 提供，页面 Scaffold 保持透明。
+      scaffoldBackgroundColor: Colors.transparent,
+      cardTheme: CardThemeData(
+        color: cardFill,
+        elevation: 0,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(
+            color: Colors.white.withValues(alpha: dark ? 0.16 : 0.62),
+          ),
+        ),
+      ),
+      dividerTheme: DividerThemeData(
+        color: Colors.white.withValues(alpha: dark ? 0.14 : 0.5),
+      ),
+    ),
     UiStyle.material,
   );
 }
@@ -137,6 +162,10 @@ class _TingkeAppState extends ConsumerState<TingkeApp> {
       supportedLocales: const [Locale('zh')],
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       routerConfig: _router,
+      builder: (context, child) => Stack(
+        fit: StackFit.expand,
+        children: [const TingkeAuroraBackdrop(), ?child],
+      ),
     );
   }
 }
@@ -153,16 +182,16 @@ class _TingkeShellState extends State<TingkeShell> {
 
   static const _tabs = <Widget>[
     TingkeDiscoverPage(),
+    TingkeTogetherPage(),
     TingkeTimerPage(),
     TingkeAccountPage(),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Scaffold(
       key: const Key('tingke-shell'),
-      backgroundColor: cs.surface,
+      backgroundColor: Colors.transparent,
       body: SafeArea(
         bottom: false,
         // Build only the visible tab. The original Tingke providers for
@@ -172,40 +201,190 @@ class _TingkeShellState extends State<TingkeShell> {
         // in focusTimerProvider, so it survives this switch just fine.
         child: _tabs[_index],
       ),
-      bottomNavigationBar: ColoredBox(
-        color: cs.surfaceContainer,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const MiniPlayerBar(),
-            NavigationBar(
-              key: const Key('tingke-bottom-nav'),
-              selectedIndex: _index,
-              onDestinationSelected: (value) {
-                if (value != _index) setState(() => _index = value);
-              },
-              destinations: const [
-                NavigationDestination(
-                  key: Key('tingke-nav-discover'),
-                  icon: Icon(Icons.explore_outlined),
-                  selectedIcon: Icon(Icons.explore_rounded),
-                  label: Tk.navDiscover,
-                ),
-                NavigationDestination(
-                  key: Key('tingke-nav-timer'),
-                  icon: Icon(Icons.timer_outlined),
-                  selectedIcon: Icon(Icons.timer_rounded),
-                  label: Tk.navTimer,
-                ),
-                NavigationDestination(
-                  key: Key('tingke-nav-account'),
-                  icon: Icon(Icons.person_outline_rounded),
-                  selectedIcon: Icon(Icons.person_rounded),
-                  label: Tk.navAccount,
-                ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const MiniPlayerBar(),
+              const SizedBox(height: 8),
+              _TingkeGlassNavBar(
+                selectedIndex: _index,
+                onSelected: (value) {
+                  if (value != _index) setState(() => _index = value);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 悬浮液态玻璃底部导航栏（四个 Tab，与 Material 版本共用同样的 key 与文案）。
+class _TingkeGlassNavBar extends StatelessWidget {
+  const _TingkeGlassNavBar({
+    required this.selectedIndex,
+    required this.onSelected,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  static const _items = <({Key key, IconData icon, IconData selectedIcon, String label})>[
+    (
+      key: Key('tingke-nav-discover'),
+      icon: Icons.explore_outlined,
+      selectedIcon: Icons.explore_rounded,
+      label: Tk.navDiscover,
+    ),
+    (
+      key: Key('tingke-nav-together'),
+      icon: Icons.headphones_outlined,
+      selectedIcon: Icons.headphones_rounded,
+      label: Tk.navTogether,
+    ),
+    (
+      key: Key('tingke-nav-timer'),
+      icon: Icons.timer_outlined,
+      selectedIcon: Icons.timer_rounded,
+      label: Tk.navTimer,
+    ),
+    (
+      key: Key('tingke-nav-account'),
+      icon: Icons.person_outline_rounded,
+      selectedIcon: Icons.person_rounded,
+      label: Tk.navAccount,
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final shape = BorderRadius.circular(30);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: shape,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.36 : 0.12),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: shape,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: Container(
+            key: const Key('tingke-bottom-nav'),
+            height: 62,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+            decoration: BoxDecoration(
+              borderRadius: shape,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: dark
+                    ? [
+                        Colors.white.withValues(alpha: 0.10),
+                        Colors.white.withValues(alpha: 0.05),
+                      ]
+                    : [
+                        Colors.white.withValues(alpha: 0.62),
+                        Colors.white.withValues(alpha: 0.38),
+                      ],
+              ),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: dark ? 0.18 : 0.75),
+              ),
+            ),
+            child: Row(
+              children: [
+                for (var i = 0; i < _items.length; i++)
+                  Expanded(
+                    child: _TingkeGlassNavItem(
+                      key: _items[i].key,
+                      icon: selectedIndex == i
+                          ? _items[i].selectedIcon
+                          : _items[i].icon,
+                      label: _items[i].label,
+                      selected: selectedIndex == i,
+                      onTap: () => onSelected(i),
+                      cs: cs,
+                      dark: dark,
+                    ),
+                  ),
               ],
             ),
-          ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TingkeGlassNavItem extends StatelessWidget {
+  const _TingkeGlassNavItem({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    required this.cs,
+    required this.dark,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final ColorScheme cs;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected
+        ? cs.primary
+        : (dark ? Colors.white70 : const Color(0xFF33413F));
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(24),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            color: selected
+                ? cs.primary.withValues(alpha: dark ? 0.24 : 0.14)
+                : Colors.transparent,
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 22, color: color),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

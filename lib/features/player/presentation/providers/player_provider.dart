@@ -16,6 +16,7 @@ import '../../../../core/source_matching/drift_source_match_cache_store.dart';
 import '../../../../core/source_matching/source_match_service.dart';
 import '../../../../core/source_matching/source_match_settings.dart';
 import '../../../../core/platform/platform_utils.dart';
+import '../../../../core/source_priority/source_priority.dart';
 import '../../../audio_effects/presentation/providers/audio_effects_provider.dart';
 import '../../../floating_lyrics/presentation/providers/floating_lyrics_provider.dart';
 import '../../../../models/audio_quality.dart';
@@ -24,6 +25,7 @@ import '../../../../models/song.dart';
 import '../../../../platform/base/platform_registry.dart';
 import '../../../../platform/base/music_platform.dart';
 import '../../../library/presentation/providers/likes_provider.dart';
+import '../../../listen_together/data/shared_playback_file_store.dart';
 import '../../../download/presentation/providers/download_provider.dart';
 import '../../../offline_cache/presentation/providers/offline_cache_provider.dart';
 import '../../data/media_kit_windows_audio_controller.dart';
@@ -402,6 +404,12 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   final SongLikeToggle? _toggleSongLike;
   final OfflineFilePathResolver? _offlineFilePathResolver;
 
+  /// 一起听跨端传歌：收到的本地音频文件解析器（命中时优先于网络取流）。
+  final Future<String?> Function(Song song)? _sharedFilePathResolver;
+
+  /// 一起听房间模式：播放失败时不自动跳下一首，让错误暴露给房间控制器去请求传歌。
+  bool _roomPlaybackMode = false;
+
   /// 跨平台换源接缝；`null` 时失败链只有「降档 → 跳曲」（Wave 0-A / item 2）。
   final CrossSourceResolver? _crossSourceResolver;
 
@@ -519,6 +527,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     SongLikeResolver? isSongLiked,
     this._toggleSongLike,
     this._offlineFilePathResolver,
+    this._sharedFilePathResolver,
     this._crossSourceResolver,
     this._prefetcher,
     this._invalidateCrossSource,
@@ -1127,6 +1136,25 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     }
   }
 
+  /// 一起听收到的本地副本：命中时返回本地文件 URI，否则 `null` 走网络取流。
+  Future<String?> _sharedPlaybackUrl(Song song) async {
+    final resolver = _sharedFilePathResolver;
+    if (resolver == null) return null;
+    if (song.platform == PlatformType.local) return null;
+    try {
+      final path = await resolver(song);
+      if (path == null || path.trim().isEmpty) return null;
+      return _localSongPlaybackUrl(path);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 一起听房间期间关闭"失败自动跳下一首"。
+  void setRoomPlaybackMode(bool enabled) {
+    _roomPlaybackMode = enabled;
+  }
+
   Future<void> _setUrlWithRecovery(String url, String label) async {
     try {
       await DiagnosticsService.instance.measure(
@@ -1264,9 +1292,17 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         // 更新的请求取代），有值 = 交给锁外的失败链处理。
         if (requestId != _playRequestId) return null;
 
+        final sharedUrl = offlineUrl == null
+            ? await _sharedPlaybackUrl(song)
+            : null;
+        if (requestId != _playRequestId) return null;
+
         final String url;
         if (offlineUrl != null) {
           url = offlineUrl;
+          usedLocalFile = true;
+        } else if (sharedUrl != null) {
+          url = sharedUrl;
           usedLocalFile = true;
         } else {
           final playbackQuality = await _resolvePlaybackQuality(song, platform);
@@ -1671,6 +1707,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   bool _canSkipAfterPlaybackFailure() {
     // 断网时必须排在最前面：此时"取不到流"是网络问题，不是这首歌有问题。
     // 继续跳下去会连跳 [_maxFailureChainSkips] 首，用户看到的是"它自己跳歌"。
+    if (_roomPlaybackMode) return false;
     if (!_isOnline()) return false;
     if (_failureChainSkips >= _maxFailureChainSkips) return false;
     if (state.repeatMode == RepeatMode.one) return false;
@@ -1756,9 +1793,15 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         _resetPlaybackHealthWindow(resetRecoveryAttempts: true);
         final offlineUrl = await _offlinePlaybackUrl(song);
         if (requestId != _playRequestId) return;
+        final sharedUrl = offlineUrl == null
+            ? await _sharedPlaybackUrl(song)
+            : null;
+        if (requestId != _playRequestId) return;
         final String url;
         if (offlineUrl != null) {
           url = offlineUrl;
+        } else if (sharedUrl != null) {
+          url = sharedUrl;
         } else if (song.platform == PlatformType.local) {
           url = _localSongPlaybackUrl(song.id);
         } else {
@@ -2442,6 +2485,8 @@ final playerProvider = StateNotifierProvider<PlayerNotifier, PlayerState>((
     isAutoSwitchEnabled: () => ref.read(autoSourceSwitchProvider).enabled,
     isOfflineModeEnabled: () =>
         ref.read(offlineCacheSettingsProvider).offlineMode,
+    // 播放失败换源时按用户设置的播放源顺序依次尝试。
+    platformPriority: () => ref.read(sourcePriorityProvider).playbackOrder,
   );
   final prefetcher = NextTrackPrefetcher(
     service: sourceMatchService,
@@ -2484,6 +2529,8 @@ final playerProvider = StateNotifierProvider<PlayerNotifier, PlayerState>((
         ref.read(offlineCacheSettingsProvider).offlineMode,
     offlineFilePathResolver: (song) =>
         ref.read(downloadProvider.notifier).localFilePathFor(song),
+    sharedFilePathResolver: (song) async =>
+        ref.read(sharedPlaybackFileStoreProvider).pathFor(song),
   );
   // 先把当前喜欢列表灌进 key 集合（首次构建时通常还是空的，加载完成后由下面的
   // listener 再灌一次），此后热路径上只剩一次 `Set.contains`。

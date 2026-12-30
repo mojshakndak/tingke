@@ -85,6 +85,8 @@ Downloads/
 !lib/features/download/**
 music/
 Music/
+!android/app/src/main/kotlin/
+!android/app/src/main/kotlin/**
 local_music/
 !lib/features/local_music/
 !lib/features/local_music/**
@@ -112,6 +114,8 @@ sessions/
 tokens/
 account/
 accounts/
+!lib/tingke/account/
+!lib/tingke/account/**
 *.db
 *.sqlite
 *.sqlite3

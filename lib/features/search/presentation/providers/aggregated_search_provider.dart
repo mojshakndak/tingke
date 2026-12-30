@@ -141,6 +141,9 @@ class AggregatedSearchState {
 class AggregatedSearchNotifier extends StateNotifier<AggregatedSearchState> {
   final List<PlatformType> Function() _supportedTypes;
   final MusicPlatform Function(PlatformType) _platformResolver;
+
+  /// 搜索源顺序（第一顺位在前）；决定查询/合并时的平台优先级。
+  final List<PlatformType> Function() _searchOrder;
   final Duration operationTimeout;
   final int _pageSize;
 
@@ -155,11 +158,13 @@ class AggregatedSearchNotifier extends StateNotifier<AggregatedSearchState> {
   AggregatedSearchNotifier({
     List<PlatformType>? supportedTypes,
     MusicPlatform Function(PlatformType)? platformResolver,
+    List<PlatformType> Function()? searchOrder,
     this.operationTimeout = const Duration(seconds: 12),
     this._pageSize = 30,
   }) : _supportedTypes = (() =>
            supportedTypes ?? PlatformRegistry.supportedTypes),
        _platformResolver = platformResolver ?? PlatformRegistry.get,
+       _searchOrder = searchOrder ?? (() => PlatformType.musicServices),
        super(const AggregatedSearchState());
 
   /// Generation counter for [search].
@@ -205,7 +210,10 @@ class AggregatedSearchNotifier extends StateNotifier<AggregatedSearchState> {
       hasMore[result.platform] = result.songs.length >= _pageSize;
     }
 
-    final merged = mergeSearchSongs(_inPlatformOrder(songs));
+    final merged = mergeSearchSongs(
+      _inPlatformOrder(songs),
+      priority: _searchOrder(),
+    );
     state = state.copyWith(
       songs: merged,
       errorsByPlatform: errors,
@@ -272,7 +280,7 @@ class AggregatedSearchNotifier extends StateNotifier<AggregatedSearchState> {
     for (final platform in _platforms) {
       combined.addAll(perPlatform[platform] ?? const []);
     }
-    final remerged = mergeSearchSongs(combined);
+    final remerged = mergeSearchSongs(combined, priority: _searchOrder());
 
     state = state.copyWith(
       songs: remerged,
@@ -299,11 +307,22 @@ class AggregatedSearchNotifier extends StateNotifier<AggregatedSearchState> {
   }
 
   List<MusicPlatform> _musicServices() {
+    final order = _searchOrder();
+    int rank(PlatformType type) {
+      final index = order.indexOf(type);
+      return index < 0 ? order.length : index;
+    }
+
+    final types = _supportedTypes().where((type) => type.isMusicService).toList();
+    final indexed = types.asMap().entries.toList()
+      ..sort((a, b) {
+        final diff = rank(a.value).compareTo(rank(b.value));
+        return diff != 0 ? diff : a.key.compareTo(b.key);
+      });
     final platforms = <MusicPlatform>[];
-    for (final type in _supportedTypes()) {
-      if (!type.isMusicService) continue;
+    for (final entry in indexed) {
       try {
-        platforms.add(_platformResolver(type));
+        platforms.add(_platformResolver(entry.value));
       } catch (_) {
         continue;
       }

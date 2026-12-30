@@ -104,6 +104,7 @@ class SourceMatchService {
     SourceMatchPlatforms? platforms,
     bool Function()? isAutoSwitchEnabled,
     bool Function()? isOfflineModeEnabled,
+    this.platformPriority,
     DateTime Function()? now,
     SourceMatchSleep? sleep,
     this._diagnostics,
@@ -126,6 +127,9 @@ class SourceMatchService {
   final SourceMatchPlatforms _platforms;
   final bool Function() _isAutoSwitchEnabled;
   final bool Function() _isOfflineModeEnabled;
+
+  /// 播放源顺序（第一顺位在前）；`null` 时保持注册顺序（旧行为）。
+  final List<PlatformType> Function()? platformPriority;
   final DateTime Function() _now;
   final SourceMatchSleep _sleep;
   final DiagnosticsService? _diagnostics;
@@ -365,14 +369,33 @@ class SourceMatchService {
   }
 
   /// 另外两个内置平台里**已登录**的那些（未登录的平台必然取不到流，别浪费请求）。
+  ///
+  /// 设置了播放源顺序时按该顺序排列，第一顺位放不出来会自然落到下一个源。
   List<MusicPlatform> _targetPlatforms(Song song) {
-    return [
+    final candidates = [
       for (final platform in _platforms())
         if (platform.platformType != song.platform &&
             platform.platformType != PlatformType.local &&
             platform.isLoggedIn)
           platform,
     ];
+    final priority = platformPriority?.call();
+    if (priority == null || priority.isEmpty || candidates.length <= 1) {
+      return candidates;
+    }
+    final indexed = candidates.asMap().entries.toList();
+    int rank(PlatformType type) {
+      final index = priority.indexOf(type);
+      return index < 0 ? priority.length : index;
+    }
+
+    indexed.sort((a, b) {
+      final diff = rank(a.value.platformType).compareTo(
+        rank(b.value.platformType),
+      );
+      return diff != 0 ? diff : a.key.compareTo(b.key);
+    });
+    return [for (final entry in indexed) entry.value];
   }
 
   ({Song song, double score})? _bestCandidate(
