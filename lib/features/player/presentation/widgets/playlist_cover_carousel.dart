@@ -38,6 +38,12 @@ class _PlaylistCoverCarouselState extends State<PlaylistCoverCarousel>
   double _animTo = 0;
   int? _pendingTarget;
 
+  /// 拖动时每帧都会重建 5 张封面，但封面本身（`SongCover` → `CachedNetworkImage`）
+  /// 只跟歌曲与尺寸有关。缓存同一实例让 Flutter 跳过它的重建，拖动时只更新
+  /// 位置/透明度/缩放，帧耗时更稳定。
+  final Map<int, Widget> _coverCache = <int, Widget>{};
+  final Map<int, String> _coverCacheKeys = <int, String>{};
+
   int get _safeIndex => widget.songs.isEmpty
       ? 0
       : widget.currentIndex.clamp(0, widget.songs.length - 1);
@@ -58,6 +64,21 @@ class _PlaylistCoverCarouselState extends State<PlaylistCoverCarousel>
       _dragOffset = 0;
       _pendingTarget = null;
     }
+    if (!identical(widget.songs, oldWidget.songs) ||
+        widget.songs.length != oldWidget.songs.length) {
+      _coverCache.clear();
+      _coverCacheKeys.clear();
+    }
+  }
+
+  Widget _cachedCover(int index, Song song, double size) {
+    final cacheKey = '${song.id}|${song.platform.name}|${song.coverUrl}|$size';
+    final cached = _coverCache[index];
+    if (cached != null && _coverCacheKeys[index] == cacheKey) return cached;
+    final cover = SongCover(url: song.coverUrl, size: size, radius: 20);
+    _coverCache[index] = cover;
+    _coverCacheKeys[index] = cacheKey;
+    return cover;
   }
 
   @override
@@ -240,7 +261,7 @@ class _PlaylistCoverCarouselState extends State<PlaylistCoverCarousel>
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(20),
-        child: SongCover(url: song.coverUrl, size: baseSize, radius: 20),
+        child: _cachedCover(entry.index, song, baseSize),
       ),
     );
 
@@ -251,9 +272,7 @@ class _PlaylistCoverCarouselState extends State<PlaylistCoverCarousel>
         opacity: opacity,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: isCenter
-              ? null
-              : () => widget.onSongSelected(entry.index),
+          onTap: isCenter ? null : () => widget.onSongSelected(entry.index),
           child: Semantics(
             label: song.name,
             button: true,

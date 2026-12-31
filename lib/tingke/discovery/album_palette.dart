@@ -47,39 +47,70 @@ class AlbumPalette {
     return HSVColor.fromAHSV(1, hue, 0.42, 0.78).toColor();
   }
 
+  /// 同时最多做几次取色：`_dominantColor` 里的 `toImage`/`toByteData` 会触发
+  /// GPU→CPU 回读，推荐卡 12 张 + 场景 8 行同时回读会在页面首次出现或横向
+  /// 滑动时造成卡顿，这里串行排队限流。
+  static const int _maxConcurrentExtracts = 2;
+  static int _runningExtracts = 0;
+  static final List<Completer<void>> _extractWaiters = <Completer<void>>[];
+
+  static Future<void> _acquireExtractSlot() {
+    if (_runningExtracts < _maxConcurrentExtracts) {
+      _runningExtracts++;
+      return Future<void>.value();
+    }
+    final waiter = Completer<void>();
+    _extractWaiters.add(waiter);
+    return waiter.future;
+  }
+
+  static void _releaseExtractSlot() {
+    if (_extractWaiters.isNotEmpty) {
+      // 名额直接转交给下一个等待者，_runningExtracts 保持不变。
+      _extractWaiters.removeAt(0).complete();
+      return;
+    }
+    _runningExtracts--;
+  }
+
   static Future<Color?> _extract(String url) async {
-    final completer = Completer<Color?>();
-    final provider = CachedNetworkImageProvider(
-      url,
-      maxWidth: 64,
-      maxHeight: 64,
-    );
-    final stream = provider.resolve(const ImageConfiguration());
-    late final ImageStreamListener listener;
-    listener = ImageStreamListener(
-      (info, _) {
-        stream.removeListener(listener);
-        unawaited(
-          _dominantColor(info.image).then(
-            (color) {
-              if (!completer.isCompleted) completer.complete(color);
-            },
-            onError: (_) {
-              if (!completer.isCompleted) completer.complete(null);
-            },
-          ),
-        );
-      },
-      onError: (_, _) {
-        stream.removeListener(listener);
-        if (!completer.isCompleted) completer.complete(null);
-      },
-    );
-    stream.addListener(listener);
-    return completer.future.timeout(
-      const Duration(seconds: 4),
-      onTimeout: () => null,
-    );
+    await _acquireExtractSlot();
+    try {
+      final completer = Completer<Color?>();
+      final provider = CachedNetworkImageProvider(
+        url,
+        maxWidth: 64,
+        maxHeight: 64,
+      );
+      final stream = provider.resolve(const ImageConfiguration());
+      late final ImageStreamListener listener;
+      listener = ImageStreamListener(
+        (info, _) {
+          stream.removeListener(listener);
+          unawaited(
+            _dominantColor(info.image).then(
+              (color) {
+                if (!completer.isCompleted) completer.complete(color);
+              },
+              onError: (_) {
+                if (!completer.isCompleted) completer.complete(null);
+              },
+            ),
+          );
+        },
+        onError: (_, _) {
+          stream.removeListener(listener);
+          if (!completer.isCompleted) completer.complete(null);
+        },
+      );
+      stream.addListener(listener);
+      return await completer.future.timeout(
+        const Duration(seconds: 4),
+        onTimeout: () => null,
+      );
+    } finally {
+      _releaseExtractSlot();
+    }
   }
 
   static Future<Color?> _dominantColor(ui.Image image) async {

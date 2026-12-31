@@ -52,15 +52,23 @@ class SongCover extends StatelessWidget {
         height: size,
         child: url == null || url!.trim().isEmpty
             ? placeholder
-            : CachedNetworkImage(
-                imageUrl: url!,
-                width: size,
-                height: size,
-                fit: BoxFit.cover,
-                // One rule for every cover: decode at 2x the logical size.
-                memCacheWidth: (size * 2).round(),
-                placeholder: (_, _) => placeholder,
-                errorWidget: (_, _, _) => placeholder,
+            : RepaintBoundary(
+                child: CachedNetworkImage(
+                  imageUrl: url!,
+                  width: size,
+                  height: size,
+                  fit: BoxFit.cover,
+                  // One rule for every cover: decode at 2x the logical size.
+                  memCacheWidth: (size * 2).round(),
+                  // 列表快速滑动时一屏会出现很多新封面：默认的 500ms/1000ms
+                  // 淡入淡出会让每张新图都跑一段透明度动画，叠加起来就是掉帧。
+                  // 直接切换（从缓存命中时本来就是瞬时的），滚动更跟手。
+                  fadeInDuration: Duration.zero,
+                  fadeOutDuration: Duration.zero,
+                  placeholderFadeInDuration: Duration.zero,
+                  placeholder: (_, _) => placeholder,
+                  errorWidget: (_, _, _) => placeholder,
+                ),
               ),
       ),
     );
@@ -119,6 +127,9 @@ class ArtistAvatar extends StatelessWidget {
                 height: size,
                 fit: BoxFit.cover,
                 memCacheWidth: (size * 2).round(),
+                fadeInDuration: Duration.zero,
+                fadeOutDuration: Duration.zero,
+                placeholderFadeInDuration: Duration.zero,
                 placeholder: (_, _) =>
                     ColoredBox(color: AppColors.placeholder(context)),
                 errorWidget: (_, _, _) => ColoredBox(

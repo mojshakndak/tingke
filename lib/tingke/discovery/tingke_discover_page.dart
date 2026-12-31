@@ -107,9 +107,8 @@ class _TingkeDiscoverPageState extends ConsumerState<TingkeDiscoverPage> {
             for (final item in PlatformType.musicServices)
               ListTile(
                 leading: CircleAvatar(
-                  backgroundColor: PlatformAccent.neutralColorOf(
-                    item,
-                  ).withValues(alpha: 0.15),
+                  backgroundColor: PlatformAccent.neutralColorOf(item)
+                      .withValues(alpha: 0.15),
                   child: Icon(
                     PlatformAccent.iconOf(item),
                     color: PlatformAccent.neutralColorOf(item),
@@ -146,110 +145,144 @@ class _TingkeDiscoverPageState extends ConsumerState<TingkeDiscoverPage> {
     final sceneState = ref.watch(tingkeSceneProvider);
     final titleColor = dark ? Colors.white : const Color(0xFF10201E);
 
+    // 用 sliver 拆分各区块：搜索结果是 SliverList（只构建/绘制视口内的行），
+    // 顶部与首页卡片各自成为独立 sliver，滚出屏幕后不再参与绘制。
+    // 之前整页是一个 `ListView(children:)`，搜索结果 30~60 行全部塞在同一个
+    // Column 里，滚动时每帧都要把整列画一遍，长列表明显发涩。
     return RefreshIndicator(
-          onRefresh: _refresh,
-          color: cs.primary,
-          backgroundColor: dark ? const Color(0xFF122228) : Colors.white,
-          child: ListView(
-            key: const Key('tingke-discover-list'),
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
-            children: [
-              Row(
+      onRefresh: _refresh,
+      color: cs.primary,
+      backgroundColor: dark ? const Color(0xFF122228) : Colors.white,
+      child: CustomScrollView(
+        key: const Key('tingke-discover-list'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: Text(
-                      Tk.navDiscover,
-                      style: textTheme.headlineLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.6,
-                        color: titleColor,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          Tk.navDiscover,
+                          style: textTheme.headlineLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.6,
+                            color: titleColor,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      TingkeGlassCircleButton(
+                        key: const Key('tingke-settings-button'),
+                        icon: Icons.settings_rounded,
+                        tooltip: Tk.settingsTitle,
+                        onPressed: () => unawaited(context.push('/settings')),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  TingkeGlassPanel(
+                    radius: 26,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    blurSigma: 20,
+                    child: TextField(
+                      key: const Key('tingke-search-field'),
+                      controller: _searchController,
+                      textInputAction: TextInputAction.search,
+                      style: TextStyle(color: titleColor),
+                      onChanged: (value) {
+                        final query = ref.read(tingkeSearchProvider).query;
+                        if (query.isNotEmpty && query != value.trim()) {
+                          ref.read(tingkeSearchProvider.notifier).clear();
+                        }
+                      },
+                      onSubmitted: (_) => unawaited(_search()),
+                      decoration: InputDecoration(
+                        hintText: Tk.searchHint,
+                        hintStyle: TextStyle(
+                          color: titleColor.withValues(alpha: 0.55),
+                        ),
+                        prefixIcon: IconButton(
+                          tooltip: Tk.searchAction,
+                          onPressed: () => unawaited(_search()),
+                          icon: const Icon(Icons.search_rounded),
+                        ),
+                        suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: _searchController,
+                          builder: (context, value, _) => value.text.isEmpty
+                              ? const SizedBox.shrink()
+                              : IconButton(
+                                  tooltip: Tk.searchClear,
+                                  onPressed: () {
+                                    _searchController.clear();
+                                    ref
+                                        .read(tingkeSearchProvider.notifier)
+                                        .clear();
+                                    FocusScope.of(context).unfocus();
+                                  },
+                                  icon: const Icon(Icons.clear_rounded),
+                                ),
+                        ),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 14,
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 12),
-                  TingkeGlassCircleButton(
-                    key: const Key('tingke-settings-button'),
-                    icon: Icons.settings_rounded,
-                    tooltip: Tk.settingsTitle,
-                    onPressed: () => unawaited(context.push('/settings')),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              TingkeGlassPanel(
-                radius: 26,
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                blurSigma: 20,
-                child: TextField(
-                  key: const Key('tingke-search-field'),
-                  controller: _searchController,
-                  textInputAction: TextInputAction.search,
-                  style: TextStyle(color: titleColor),
-                  onChanged: (value) {
-                    final query = ref.read(tingkeSearchProvider).query;
-                    if (query.isNotEmpty && query != value.trim()) {
-                      ref.read(tingkeSearchProvider.notifier).clear();
-                    }
-                  },
-                  onSubmitted: (_) => unawaited(_search()),
-                  decoration: InputDecoration(
-                    hintText: Tk.searchHint,
-                    hintStyle: TextStyle(
-                      color: titleColor.withValues(alpha: 0.55),
-                    ),
-                    prefixIcon: IconButton(
-                      tooltip: Tk.searchAction,
-                      onPressed: () => unawaited(_search()),
-                      icon: const Icon(Icons.search_rounded),
-                    ),
-                    suffixIcon: ValueListenableBuilder<TextEditingValue>(
-                      valueListenable: _searchController,
-                      builder: (context, value, _) => value.text.isEmpty
-                          ? const SizedBox.shrink()
-                          : IconButton(
-                              tooltip: Tk.searchClear,
-                              onPressed: () {
-                                _searchController.clear();
-                                ref.read(tingkeSearchProvider.notifier).clear();
-                                FocusScope.of(context).unfocus();
-                              },
-                              icon: const Icon(Icons.clear_rounded),
-                            ),
-                    ),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              if (search.query.isNotEmpty)
-                _SearchResults(state: search, onRetry: _search)
-              else ...[
-                if (auth.restoring)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 12),
-                    child: LinearProgressIndicator(),
-                  ),
-                if (!loggedIn && !auth.restoring) ...[
-                  _LoginCard(onPressed: () => unawaited(_showLoginSheet())),
                   const SizedBox(height: 16),
                 ],
-                _RecommendationCard(
-                  state: rec,
-                  onRefresh: () => unawaited(_refreshRecommendations()),
+              ),
+            ),
+          ),
+          if (search.query.isNotEmpty)
+            _SearchResults(state: search, onRetry: _search)
+          else ...[
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (auth.restoring)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 12),
+                        child: LinearProgressIndicator(),
+                      ),
+                    if (!loggedIn && !auth.restoring) ...[
+                      _LoginCard(onPressed: () => unawaited(_showLoginSheet())),
+                      const SizedBox(height: 16),
+                    ],
+                    _RecommendationCard(
+                      state: rec,
+                      onRefresh: () => unawaited(_refreshRecommendations()),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                TingkeGlassPanel(
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              sliver: SliverToBoxAdapter(
+                child: TingkeGlassPanel(
                   radius: 28,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          const TingkeGlassIconBadge(icon: Icons.shuffle_rounded),
+                          const TingkeGlassIconBadge(
+                            icon: Icons.shuffle_rounded,
+                          ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
@@ -306,9 +339,7 @@ class _TingkeDiscoverPageState extends ConsumerState<TingkeDiscoverPage> {
                         const SizedBox(height: 12),
                         Text(
                           sceneState.error!,
-                          style: textTheme.bodySmall?.copyWith(
-                            color: cs.error,
-                          ),
+                          style: textTheme.bodySmall?.copyWith(color: cs.error),
                         ),
                       ],
                       if (!sceneState.loading &&
@@ -316,7 +347,10 @@ class _TingkeDiscoverPageState extends ConsumerState<TingkeDiscoverPage> {
                           sceneState.songs.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         Text(
-                          Tk.scenePlaying(sceneState.label, sceneState.songs.length),
+                          Tk.scenePlaying(
+                            sceneState.label,
+                            sceneState.songs.length,
+                          ),
                           style: textTheme.bodyMedium?.copyWith(
                             color: cs.primary,
                             fontWeight: FontWeight.w600,
@@ -333,7 +367,11 @@ class _TingkeDiscoverPageState extends ConsumerState<TingkeDiscoverPage> {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        for (var i = 0; i < sceneState.songs.length && i < 8; i++) ...[
+                        for (
+                          var i = 0;
+                          i < sceneState.songs.length && i < 8;
+                          i++
+                        ) ...[
                           if (i > 0)
                             Padding(
                               padding: const EdgeInsets.symmetric(
@@ -367,9 +405,12 @@ class _TingkeDiscoverPageState extends ConsumerState<TingkeDiscoverPage> {
                     ],
                   ),
                 ),
-              ],
-            ],
-          ),
+              ),
+            ),
+          ],
+          const SliverToBoxAdapter(child: SizedBox(height: 36)),
+        ],
+      ),
     );
   }
 }
@@ -438,46 +479,75 @@ class _SearchResults extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final songs = state.playableSongs;
     final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(Tk.searchResults(state.query), style: theme.textTheme.titleMedium),
-        const SizedBox(height: 12),
-        if (state.isLoading)
-          const LinearProgressIndicator()
-        else if (state.error != null) ...[
-          Text(state.error!, style: TextStyle(color: theme.colorScheme.error)),
-          TextButton(onPressed: onRetry, child: const Text(Tk.retry)),
-        ] else if (songs.isEmpty)
-          const Text(Tk.searchEmpty)
-        else ...[
-          for (final (index, song) in songs.indexed)
-            SongRow(
-              key: ValueKey('search-song-${song.dedupeKey}'),
-              song: song,
-              showPlatformBadge: true,
-              showLikeButton: true,
-              onTap: () => unawaited(
-                ref
-                    .read(playerProvider.notifier)
-                    .playPlaylist(songs, startIndex: index),
-              ),
-            ),
-          if (state.isLoadingMore)
-            const LinearProgressIndicator()
-          else if (state.hasMore)
-            Center(
-              child: OutlinedButton(
-                onPressed: () => unawaited(
-                  ref.read(tingkeSearchProvider.notifier).loadMore(),
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      sliver: SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  Tk.searchResults(state.query),
+                  style: theme.textTheme.titleMedium,
                 ),
-                child: const Text(Tk.searchLoadMore),
+                const SizedBox(height: 12),
+              ],
+            ),
+          ),
+          if (state.isLoading)
+            const SliverToBoxAdapter(child: LinearProgressIndicator())
+          else if (state.error != null)
+            SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    state.error!,
+                    style: TextStyle(color: theme.colorScheme.error),
+                  ),
+                  TextButton(onPressed: onRetry, child: const Text(Tk.retry)),
+                ],
               ),
             )
-          else if (state.errorsByPlatform.isNotEmpty)
-            const Text(Tk.searchMoreFailed),
+          else if (songs.isEmpty)
+            const SliverToBoxAdapter(child: Text(Tk.searchEmpty))
+          else ...[
+            SliverList.builder(
+              itemCount: songs.length,
+              itemBuilder: (context, index) {
+                final song = songs[index];
+                return SongRow(
+                  key: ValueKey('search-song-${song.dedupeKey}'),
+                  song: song,
+                  showPlatformBadge: true,
+                  showLikeButton: true,
+                  onTap: () => unawaited(
+                    ref
+                        .read(playerProvider.notifier)
+                        .playPlaylist(songs, startIndex: index),
+                  ),
+                );
+              },
+            ),
+            if (state.isLoadingMore)
+              const SliverToBoxAdapter(child: LinearProgressIndicator())
+            else if (state.hasMore)
+              SliverToBoxAdapter(
+                child: Center(
+                  child: OutlinedButton(
+                    onPressed: () => unawaited(
+                      ref.read(tingkeSearchProvider.notifier).loadMore(),
+                    ),
+                    child: const Text(Tk.searchLoadMore),
+                  ),
+                ),
+              )
+            else if (state.errorsByPlatform.isNotEmpty)
+              const SliverToBoxAdapter(child: Text(Tk.searchMoreFailed)),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
@@ -513,7 +583,11 @@ class _LoginCard extends StatelessWidget {
                 ),
               ],
             ),
-            child: const Icon(Icons.link_rounded, color: Colors.white, size: 24),
+            child: const Icon(
+              Icons.link_rounded,
+              color: Colors.white,
+              size: 24,
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -522,17 +596,14 @@ class _LoginCard extends StatelessWidget {
               children: [
                 Text(
                   Tk.connectTitle,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 3),
                 Text(
                   RecommendationStrings.connectBody,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                    height: 1.4,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: cs.onSurfaceVariant, height: 1.4),
                 ),
                 const SizedBox(height: 10),
                 FilledButton.icon(
@@ -710,8 +781,7 @@ class _RecommendedSongTileState extends State<_RecommendedSongTile> {
     final song = widget.song;
     final color = await AlbumPalette.colorFor(song.coverUrl);
     if (!mounted || color == null) return;
-    if (widget.song.id != song.id ||
-        widget.song.platform != song.platform) {
+    if (widget.song.id != song.id || widget.song.platform != song.platform) {
       return;
     }
     setState(() => _tint = color);
@@ -842,7 +912,6 @@ class _RecommendedSongTileState extends State<_RecommendedSongTile> {
   }
 }
 
-
 /// 场景歌曲行：背景按专辑封面主色做渐变与柔光晕染（与推荐卡片同一套取色逻辑），
 /// 歌曲本身仍复用 [SongRow] 的布局与交互。
 class _AlbumTintedSongRow extends StatefulWidget {
@@ -892,8 +961,7 @@ class _AlbumTintedSongRowState extends State<_AlbumTintedSongRow> {
     final song = widget.song;
     final color = await AlbumPalette.colorFor(song.coverUrl);
     if (!mounted || color == null) return;
-    if (widget.song.id != song.id ||
-        widget.song.platform != song.platform) {
+    if (widget.song.id != song.id || widget.song.platform != song.platform) {
       return;
     }
     setState(() => _tint = color);
@@ -911,68 +979,71 @@ class _AlbumTintedSongRowState extends State<_AlbumTintedSongRow> {
       tint.withValues(alpha: dark ? 0.16 : 0.10),
       dark ? const Color(0xCC101C24) : const Color(0xD9FFFFFF),
     );
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    colors: [baseTop, baseBottom],
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              top: -34,
-              right: -24,
-              child: IgnorePointer(
-                child: Container(
-                  width: 130,
-                  height: 130,
+    // 每行独立成层：专辑取色异步返回时只重绘这一行，滚动时直接复用缓存图层。
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: DecoratedBox(
                   decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        tint.withValues(alpha: dark ? 0.50 : 0.42),
-                        tint.withValues(alpha: 0),
-                      ],
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [baseTop, baseBottom],
                     ),
                   ),
                 ),
               ),
-            ),
-            Positioned(
-              bottom: -40,
-              left: -30,
-              child: IgnorePointer(
-                child: Container(
-                  width: 130,
-                  height: 130,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        tint.withValues(alpha: dark ? 0.28 : 0.22),
-                        tint.withValues(alpha: 0),
-                      ],
+              Positioned(
+                top: -34,
+                right: -24,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 130,
+                    height: 130,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          tint.withValues(alpha: dark ? 0.50 : 0.42),
+                          tint.withValues(alpha: 0),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            SongRow(
-              song: widget.song,
-              index: widget.index,
-              showLikeButton: true,
-              onTap: widget.onTap,
-            ),
-          ],
+              Positioned(
+                bottom: -40,
+                left: -30,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 130,
+                    height: 130,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          tint.withValues(alpha: dark ? 0.28 : 0.22),
+                          tint.withValues(alpha: 0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              SongRow(
+                song: widget.song,
+                index: widget.index,
+                showLikeButton: true,
+                onTap: widget.onTap,
+              ),
+            ],
+          ),
         ),
       ),
     );

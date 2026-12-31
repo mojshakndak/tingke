@@ -302,11 +302,11 @@ class SongRow extends StatelessWidget {
 /// The frosted backdrop behind the account page's song lists.
 ///
 /// A soft, static colour wash gives the translucent row cards something to
-/// actually blur. One [BackdropFilter] is mounted for the whole viewport (never
-/// per row); the cards and their scrolling content are painted above it, so
-/// scrolling does not repeatedly re-filter the rows themselves. On platforms
-/// without shader-filter support, or when the user disables animations, the
-/// same wash is shown without the blur instead of changing the card material.
+/// sit on. It used to mount one viewport-wide [BackdropFilter] as well, but the
+/// backdrop it samples is the static aurora wash (it never scrolls or changes),
+/// so the blur cost a full-screen Gaussian pass every frame for a result the
+/// eye cannot tell apart from the wash. The blur branch is kept only behind
+/// [blurOverride] so the structure stays testable.
 class SongListGlassBackdrop extends StatelessWidget {
   const SongListGlassBackdrop({
     super.key,
@@ -322,21 +322,14 @@ class SongListGlassBackdrop extends StatelessWidget {
 
   static const double _blurSigma = 18;
 
-  static bool get _supportsShader {
-    try {
-      return ui.ImageFilter.isShaderFilterSupported;
-    } catch (_) {
-      return false;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final useBlur = blurOverride ?? (!reduceMotion && _supportsShader);
+    // 默认不挂全屏模糊：背后的环境色是静态的，模糊结果与静态渐变肉眼无差，
+    // 却要在每一帧做一次全屏高斯模糊（滚动时是实打实的掉帧来源）。
+    final useBlur = blurOverride ?? false;
     return ClipRect(
       child: Stack(
         fit: StackFit.passthrough,

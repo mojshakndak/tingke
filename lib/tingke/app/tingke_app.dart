@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -124,19 +123,12 @@ class TingkePageTransitionsBuilder extends PageTransitionsBuilder {
     Widget child,
   ) {
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return child;
-    final curved = animation.drive(
-      CurveTween(curve: Curves.easeOutCubic),
-    );
+    final curved = animation.drive(CurveTween(curve: Curves.easeOutCubic));
     final fade = curved;
     final slide = curved.drive(
-      Tween<Offset>(
-        begin: const Offset(0, 0.035),
-        end: Offset.zero,
-      ),
+      Tween<Offset>(begin: const Offset(0, 0.035), end: Offset.zero),
     );
-    final scale = curved.drive(
-      Tween<double>(begin: 0.985, end: 1.0),
-    );
+    final scale = curved.drive(Tween<double>(begin: 0.985, end: 1.0));
     return FadeTransition(
       opacity: fade,
       child: SlideTransition(
@@ -191,7 +183,8 @@ class _TingkeAppState extends ConsumerState<TingkeApp> {
             content: Text(Tk.sessionExpiredFor(platform.displayName)),
             action: SnackBarAction(
               label: Tk.goLogin,
-              onPressed: () => unawaited(_router.push('/login/${platform.name}')),
+              onPressed: () =>
+                  unawaited(_router.push('/login/${platform.name}')),
             ),
           ),
         );
@@ -231,6 +224,14 @@ class TingkeShell extends StatefulWidget {
 class _TingkeShellState extends State<TingkeShell> {
   int _index = 0;
 
+  /// 访问过的 Tab：首次切到某 Tab 时才构建，之后常驻在 IndexedStack 里。
+  ///
+  /// 之前用 `AnimatedSwitcher` + `ValueKey(index)`，每次切换都会销毁旧页、从零
+  /// 重建新页（列表、封面、玻璃面板全部重新布局），切 Tab 时肉眼可见地卡一下，
+  /// 滚动位置也会丢。现在每个 Tab 只构建一次、之后保留状态与滚动位置，
+  /// 切换只是换一个已缓存图层；冷启动仍然只构建当前 Tab。
+  final Set<int> _visited = <int>{0};
+
   static const _tabs = <Widget>[
     TingkeDiscoverPage(),
     TingkeTogetherPage(),
@@ -240,49 +241,23 @@ class _TingkeShellState extends State<TingkeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return Scaffold(
       key: const Key('tingke-shell'),
       backgroundColor: Colors.transparent,
       body: SafeArea(
         bottom: false,
-        // Build only the visible tab. The original Tingke providers for
-        // favourites/playlists mutate their state as soon as they are created;
-        // eagerly building all three tabs inside an IndexedStack triggered a
-        // "setState during build" assertion at cold start. Timer state lives
-        // in focusTimerProvider, so it survives this switch just fine.
-        //
-        // AnimatedSwitcher 只在切换的 220ms 内同时保留新旧两个 Tab 做淡入淡出，
-        // 冷启动时仍然只构建当前 Tab。
-        child: AnimatedSwitcher(
-          duration: reduceMotion
-              ? Duration.zero
-              : const Duration(milliseconds: 220),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          layoutBuilder: (currentChild, previousChildren) => Stack(
-            fit: StackFit.expand,
-            children: [...previousChildren, ?currentChild],
-          ),
-          transitionBuilder: (child, animation) {
-            if (reduceMotion) return child;
-            return FadeTransition(
-              opacity: animation,
-              child: SlideTransition(
-                position: animation.drive(
-                  Tween<Offset>(
-                    begin: const Offset(0, 0.012),
-                    end: Offset.zero,
-                  ),
-                ),
-                child: child,
+        child: IndexedStack(
+          index: _index,
+          sizing: StackFit.expand,
+          children: [
+            for (var i = 0; i < _tabs.length; i++)
+              TickerMode(
+                enabled: i == _index,
+                child: _visited.contains(i)
+                    ? _tabs[i]
+                    : const SizedBox.shrink(),
               ),
-            );
-          },
-          child: KeyedSubtree(
-            key: ValueKey<int>(_index),
-            child: _tabs[_index],
-          ),
+          ],
         ),
       ),
       bottomNavigationBar: SafeArea(
@@ -297,7 +272,12 @@ class _TingkeShellState extends State<TingkeShell> {
               _TingkeGlassNavBar(
                 selectedIndex: _index,
                 onSelected: (value) {
-                  if (value != _index) setState(() => _index = value);
+                  if (value != _index) {
+                    setState(() {
+                      _index = value;
+                      _visited.add(value);
+                    });
+                  }
                 },
               ),
             ],
@@ -318,32 +298,33 @@ class _TingkeGlassNavBar extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelected;
 
-  static const _items = <({Key key, IconData icon, IconData selectedIcon, String label})>[
-    (
-      key: Key('tingke-nav-discover'),
-      icon: Icons.explore_outlined,
-      selectedIcon: Icons.explore_rounded,
-      label: Tk.navDiscover,
-    ),
-    (
-      key: Key('tingke-nav-together'),
-      icon: Icons.headphones_outlined,
-      selectedIcon: Icons.headphones_rounded,
-      label: Tk.navTogether,
-    ),
-    (
-      key: Key('tingke-nav-timer'),
-      icon: Icons.timer_outlined,
-      selectedIcon: Icons.timer_rounded,
-      label: Tk.navTimer,
-    ),
-    (
-      key: Key('tingke-nav-account'),
-      icon: Icons.person_outline_rounded,
-      selectedIcon: Icons.person_rounded,
-      label: Tk.navAccount,
-    ),
-  ];
+  static const _items =
+      <({Key key, IconData icon, IconData selectedIcon, String label})>[
+        (
+          key: Key('tingke-nav-discover'),
+          icon: Icons.explore_outlined,
+          selectedIcon: Icons.explore_rounded,
+          label: Tk.navDiscover,
+        ),
+        (
+          key: Key('tingke-nav-together'),
+          icon: Icons.headphones_outlined,
+          selectedIcon: Icons.headphones_rounded,
+          label: Tk.navTogether,
+        ),
+        (
+          key: Key('tingke-nav-timer'),
+          icon: Icons.timer_outlined,
+          selectedIcon: Icons.timer_rounded,
+          label: Tk.navTimer,
+        ),
+        (
+          key: Key('tingke-nav-account'),
+          icon: Icons.person_outline_rounded,
+          selectedIcon: Icons.person_rounded,
+          label: Tk.navAccount,
+        ),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -362,52 +343,48 @@ class _TingkeGlassNavBar extends StatelessWidget {
             ),
           ],
         ),
-        child: ClipRRect(
-          borderRadius: shape,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              key: const Key('tingke-bottom-nav'),
-              height: 62,
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-              decoration: BoxDecoration(
-                borderRadius: shape,
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: dark
-                      ? [
-                          Colors.white.withValues(alpha: 0.10),
-                          Colors.white.withValues(alpha: 0.05),
-                        ]
-                      : [
-                          Colors.white.withValues(alpha: 0.62),
-                          Colors.white.withValues(alpha: 0.38),
-                        ],
-                ),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: dark ? 0.18 : 0.75),
-                ),
-              ),
-              child: Row(
-                children: [
-                  for (var i = 0; i < _items.length; i++)
-                    Expanded(
-                      child: _TingkeGlassNavItem(
-                        key: _items[i].key,
-                        icon: selectedIndex == i
-                            ? _items[i].selectedIcon
-                            : _items[i].icon,
-                        label: _items[i].label,
-                        selected: selectedIndex == i,
-                        onTap: () => onSelected(i),
-                        cs: cs,
-                        dark: dark,
-                      ),
-                    ),
-                ],
-              ),
+        // 导航栏下方始终是静态极光背景（内容不会滚到它后面），实时模糊
+        // 只是白烧 GPU，改用等效的半透明渐变 + 高光描边。
+        child: Container(
+          key: const Key('tingke-bottom-nav'),
+          height: 62,
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: shape,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: dark
+                  ? [
+                      Colors.white.withValues(alpha: 0.10),
+                      Colors.white.withValues(alpha: 0.05),
+                    ]
+                  : [
+                      Colors.white.withValues(alpha: 0.62),
+                      Colors.white.withValues(alpha: 0.38),
+                    ],
             ),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: dark ? 0.18 : 0.75),
+            ),
+          ),
+          child: Row(
+            children: [
+              for (var i = 0; i < _items.length; i++)
+                Expanded(
+                  child: _TingkeGlassNavItem(
+                    key: _items[i].key,
+                    icon: selectedIndex == i
+                        ? _items[i].selectedIcon
+                        : _items[i].icon,
+                    label: _items[i].label,
+                    selected: selectedIndex == i,
+                    onTap: () => onSelected(i),
+                    cs: cs,
+                    dark: dark,
+                  ),
+                ),
+            ],
           ),
         ),
       ),

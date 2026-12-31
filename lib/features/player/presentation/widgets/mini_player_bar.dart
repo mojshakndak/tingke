@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -148,57 +147,49 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
     bool isPlaying,
   ) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Container(
-          height: 64,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: dark
-                  ? [
-                      Colors.white.withValues(alpha: 0.10),
-                      Colors.white.withValues(alpha: 0.05),
-                    ]
-                  : [
-                      Colors.white.withValues(alpha: 0.62),
-                      Colors.white.withValues(alpha: 0.40),
-                    ],
-            ),
-            border: Border(
-              top: BorderSide(
-                color: Colors.white.withValues(alpha: dark ? 0.16 : 0.7),
+    // 迷你播放器位于底部导航栏上方，内容不会滚到它后面（下方是静态极光
+    // 背景），实时模糊没有可见收益却会强制每帧离屏合成，这里用等效的
+    // 半透明渐变 + 描边替代 BackdropFilter。
+    return Container(
+      height: 64,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: dark
+              ? [
+                  Colors.white.withValues(alpha: 0.10),
+                  Colors.white.withValues(alpha: 0.05),
+                ]
+              : [
+                  Colors.white.withValues(alpha: 0.62),
+                  Colors.white.withValues(alpha: 0.40),
+                ],
+        ),
+        border: Border(
+          top: BorderSide(
+            color: Colors.white.withValues(alpha: dark ? 0.16 : 0.7),
+          ),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Theme.of(context).shadowColor.withValues(alpha: 0.10),
+            blurRadius: 12,
+            offset: const Offset(0, -2),
+          ),
+        ],
+      ),
+      child: RepaintBoundary(
+        child: Column(
+          children: [
+            const _MiniPlayerProgress(),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: _buildRow(context, ref, song, isPlaying, coverSize: 44),
               ),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Theme.of(context).shadowColor.withValues(alpha: 0.10),
-                blurRadius: 12,
-                offset: const Offset(0, -2),
-              ),
-            ],
-          ),
-          child: RepaintBoundary(
-            child: Column(
-              children: [
-                const _MiniPlayerProgress(),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: _buildRow(
-                      context,
-                      ref,
-                      song,
-                      isPlaying,
-                      coverSize: 44,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          ],
         ),
       ),
     );
@@ -292,6 +283,9 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
                   height: coverSize,
                   memCacheWidth: (coverSize * 2).round(),
                   fit: BoxFit.cover,
+                  fadeInDuration: Duration.zero,
+                  fadeOutDuration: Duration.zero,
+                  placeholderFadeInDuration: Duration.zero,
                   placeholder: (_, _) => _coverPlaceholder(context, coverSize),
                   errorWidget: (_, _, _) =>
                       _coverPlaceholder(context, coverSize),

@@ -1,5 +1,3 @@
-import 'dart:ui' show ImageFilter;
-
 import 'package:flutter/material.dart';
 
 /// 听刻液态玻璃风格的基础组件（目前用于发现页与设置页框架，后续推广到全应用）。
@@ -80,7 +78,13 @@ class _GlowBlob extends StatelessWidget {
   }
 }
 
-/// 液态玻璃面板：背景模糊 + 半透明渐变填充 + 细高光描边 + 柔和投影。
+/// 液态玻璃面板：半透明渐变填充 + 细高光描边 + 柔和投影。
+///
+/// 之前这里用 `BackdropFilter` 实时模糊背景，但面板下方的背景始终是静态极光
+/// 渐变（纯线性/径向渐变），模糊前后的画面几乎一致，代价却是每个面板每帧都
+/// 要离屏合成并重新采样背景；列表里一屏 4~9 个面板，滚动时是掉帧的主因。
+/// 现在用等效的半透明渐变 + 高光描边模拟磨砂玻璃，视觉不变、无模糊开销，
+/// 面板内的 `RepaintBoundary` 也能真正缓存图层，滚动时只做位移。
 class TingkeGlassPanel extends StatelessWidget {
   const TingkeGlassPanel({
     super.key,
@@ -95,6 +99,8 @@ class TingkeGlassPanel extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final EdgeInsetsGeometry? margin;
   final double radius;
+
+  /// 保留参数以兼容既有调用；静态磨砂实现不再使用实时模糊。
   final double blurSigma;
 
   @override
@@ -104,45 +110,42 @@ class TingkeGlassPanel extends StatelessWidget {
         ? Colors.white.withValues(alpha: 0.075)
         : Colors.white.withValues(alpha: 0.46);
     final shape = BorderRadius.circular(radius);
-    // 独立成层：面板内容变化（文字、进度等）时不会连带重录背景模糊。
+    // 独立成层：面板内容变化（文字、进度等）时不会连带重绘其它面板。
     final panel = RepaintBoundary(
       child: DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: shape,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: dark ? 0.36 : 0.10),
-            blurRadius: 26,
-            offset: const Offset(0, 12),
+        decoration: BoxDecoration(
+          borderRadius: shape,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: dark ? 0.36 : 0.10),
+              blurRadius: 26,
+              offset: const Offset(0, 12),
+            ),
+          ],
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: shape,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                fill,
+                fill.withValues(alpha: fill.a * 0.72),
+              ],
+            ),
           ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: shape,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
           child: DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: shape,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [fill, fill.withValues(alpha: fill.a * 0.72)],
+              border: Border.all(
+                color: Colors.white.withValues(alpha: dark ? 0.16 : 0.62),
+                width: 1,
               ),
             ),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: shape,
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: dark ? 0.16 : 0.62),
-                  width: 1,
-                ),
-              ),
-              child: Padding(padding: padding, child: child),
-            ),
+            child: Padding(padding: padding, child: child),
           ),
         ),
-      ),
       ),
     );
     if (margin == null) return panel;
@@ -167,29 +170,20 @@ class TingkeGlassCircleIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final cs = Theme.of(context).colorScheme;
-    final shape = BorderRadius.circular(size / 2);
     return RepaintBoundary(
-      child: SizedBox(
+      child: Container(
         width: size,
         height: size,
-        child: ClipRRect(
-          borderRadius: shape,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: dark
-                    ? Colors.white.withValues(alpha: 0.10)
-                    : Colors.white.withValues(alpha: 0.55),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: dark ? 0.2 : 0.75),
-                ),
-              ),
-              child: Icon(icon, size: iconSize, color: cs.primary),
-            ),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: dark
+              ? Colors.white.withValues(alpha: 0.10)
+              : Colors.white.withValues(alpha: 0.55),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: dark ? 0.2 : 0.75),
           ),
         ),
+        child: Icon(icon, size: iconSize, color: cs.primary),
       ),
     );
   }
@@ -216,38 +210,29 @@ class TingkeGlassCircleButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final cs = Theme.of(context).colorScheme;
-    final shape = BorderRadius.circular(size / 2);
     Widget button = RepaintBoundary(
-      child: SizedBox(
-      width: size,
-      height: size,
-      child: ClipRRect(
-        borderRadius: shape,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: dark
-                  ? Colors.white.withValues(alpha: 0.10)
-                  : Colors.white.withValues(alpha: 0.55),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: dark ? 0.2 : 0.75),
-              ),
-            ),
-            child: Material(
-              color: Colors.transparent,
-              shape: const CircleBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: onPressed,
-                customBorder: const CircleBorder(),
-                child: Icon(icon, size: iconSize, color: cs.primary),
-              ),
-            ),
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: dark
+              ? Colors.white.withValues(alpha: 0.10)
+              : Colors.white.withValues(alpha: 0.55),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: dark ? 0.2 : 0.75),
           ),
         ),
-      ),
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onPressed,
+            customBorder: const CircleBorder(),
+            child: Icon(icon, size: iconSize, color: cs.primary),
+          ),
+        ),
       ),
     );
     if (tooltip != null) {
