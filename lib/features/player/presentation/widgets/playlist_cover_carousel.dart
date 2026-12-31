@@ -258,7 +258,8 @@ class _PlaylistCoverCarouselState extends State<PlaylistCoverCarousel>
             label: song.name,
             button: true,
             selected: isCenter,
-            child: cover,
+            // 封面位图与阴影独立成层：拖动时只更新变换与透明度，不重新光栅化封面。
+            child: RepaintBoundary(child: cover),
           ),
         ),
       ),

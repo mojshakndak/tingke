@@ -130,28 +130,13 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
 
     if (song == null) return const SizedBox.shrink();
 
-    final position = ref.watch(playerProvider.select((s) => s.position));
-    final duration = ref.watch(playerProvider.select((s) => s.duration));
-
+    // 进度（position/duration）由内部的独立小部件订阅，整条迷你播放器
+    // 不会每秒跟着重建，玻璃模糊层与封面保持稳定。
     return GestureDetector(
       onTap: () => _openPlayer(context, song),
       child: widget.floating
-          ? _buildFloatingCapsule(
-              context,
-              ref,
-              song,
-              isPlaying,
-              position,
-              duration,
-            )
-          : _buildMaterialBar(
-              context,
-              ref,
-              song,
-              isPlaying,
-              position,
-              duration,
-            ),
+          ? _buildFloatingCapsule(context, ref, song, isPlaying)
+          : _buildMaterialBar(context, ref, song, isPlaying),
     );
   }
 
@@ -161,8 +146,6 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
     WidgetRef ref,
     Song song,
     bool isPlaying,
-    Duration position,
-    Duration duration,
   ) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return ClipRect(
@@ -197,22 +180,24 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
               ),
             ],
           ),
-          child: Column(
-            children: [
-              _buildProgress(context, position, duration, minHeight: 2),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: _buildRow(
-                    context,
-                    ref,
-                    song,
-                    isPlaying,
-                    coverSize: 44,
+          child: RepaintBoundary(
+            child: Column(
+              children: [
+                const _MiniPlayerProgress(),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: _buildRow(
+                      context,
+                      ref,
+                      song,
+                      isPlaying,
+                      coverSize: 44,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -239,8 +224,6 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
     WidgetRef ref,
     Song song,
     bool isPlaying,
-    Duration position,
-    Duration duration,
   ) {
     final scheme = Theme.of(context).colorScheme;
     const radius = BorderRadius.all(
@@ -269,9 +252,7 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
         // boundary *outside* the filter, which does not give that guarantee.
         child: SizedBox(
           height: MiuixBottomLayout.playerHeight,
-          child: _CapsuleProgressRing(
-            position: position,
-            duration: duration,
+          child: _CapsuleProgressHost(
             isPlaying: isPlaying,
             trackColor: scheme.outlineVariant.withValues(alpha: 0.55),
             progressColor: scheme.primary,
@@ -289,21 +270,6 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _buildProgress(
-    BuildContext context,
-    Duration position,
-    Duration duration, {
-    required double minHeight,
-  }) {
-    return LinearProgressIndicator(
-      value: duration.inMilliseconds > 0
-          ? position.inMilliseconds / duration.inMilliseconds
-          : 0,
-      minHeight: minHeight,
-      backgroundColor: Colors.transparent,
     );
   }
 
@@ -396,6 +362,56 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
       height: size,
       color: AppColors.placeholder(context),
       child: Icon(Icons.music_note, size: size * 0.45),
+    );
+  }
+}
+
+/// 迷你播放器顶部细进度条：只订阅 position/duration，避免整条栏每秒重建。
+class _MiniPlayerProgress extends ConsumerWidget {
+  const _MiniPlayerProgress();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (position, duration) = ref.watch(
+      playerProvider.select((s) => (s.position, s.duration)),
+    );
+    return LinearProgressIndicator(
+      value: duration.inMilliseconds > 0
+          ? position.inMilliseconds / duration.inMilliseconds
+          : 0,
+      minHeight: 2,
+      backgroundColor: Colors.transparent,
+    );
+  }
+}
+
+/// 胶囊进度环的订阅外壳：只有进度变化时才重建进度环，
+/// 传入的 [child]（封面、标题、按钮行）保持同一实例不重建。
+class _CapsuleProgressHost extends ConsumerWidget {
+  const _CapsuleProgressHost({
+    required this.isPlaying,
+    required this.trackColor,
+    required this.progressColor,
+    required this.child,
+  });
+
+  final bool isPlaying;
+  final Color trackColor;
+  final Color progressColor;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (position, duration) = ref.watch(
+      playerProvider.select((s) => (s.position, s.duration)),
+    );
+    return _CapsuleProgressRing(
+      position: position,
+      duration: duration,
+      isPlaying: isPlaying,
+      trackColor: trackColor,
+      progressColor: progressColor,
+      child: child,
     );
   }
 }

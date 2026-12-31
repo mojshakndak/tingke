@@ -13,11 +13,24 @@ class TingkeTimerPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final timer = ref.watch(focusTimerProvider);
+    // 只订阅影响页面骨架的字段：计时中每 200ms 的剩余时间变化只刷新 _TimerCard，
+    // 不再重建统计卡片、日历与记录列表。
+    final summary = ref.watch(
+      focusTimerProvider.select(
+        (t) => (
+          t.mode,
+          t.initialized,
+          t.isRunning,
+          t.hasProgress,
+          t.error,
+          t.history,
+        ),
+      ),
+    );
+    final (mode, initialized, isRunning, hasProgress, error, history) = summary;
     final notifier = ref.read(focusTimerProvider.notifier);
     final cs = Theme.of(context).colorScheme;
-    final canSwitch =
-        timer.initialized && !timer.isRunning && !timer.hasProgress;
+    final canSwitch = initialized && !isRunning && !hasProgress;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
@@ -37,7 +50,7 @@ class TingkeTimerPage extends ConsumerWidget {
               label: Text(Tk.modeStopwatch),
             ),
           ],
-          selected: {timer.mode},
+          selected: {mode},
           onSelectionChanged: canSwitch
               ? (selection) {
                   if (selection.isNotEmpty) {
@@ -46,7 +59,7 @@ class TingkeTimerPage extends ConsumerWidget {
                 }
               : null,
         ),
-        if (!canSwitch && (timer.isRunning || timer.hasProgress))
+        if (!canSwitch && (isRunning || hasProgress))
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
@@ -56,13 +69,13 @@ class TingkeTimerPage extends ConsumerWidget {
             ),
           ),
         const SizedBox(height: 14),
-        if (timer.error != null) ...[
-          _ErrorBanner(message: timer.error!),
+        if (error != null) ...[
+          _ErrorBanner(message: error),
           const SizedBox(height: 12),
         ],
-        _TimerCard(timer: timer, notifier: notifier),
+        const _TimerCard(),
         const SizedBox(height: 16),
-        _SummaryRow(history: timer.history),
+        _SummaryRow(history: history),
         const SizedBox(height: 16),
         // 累计专注统计卡片
         TingkeGlassPanel(
@@ -90,7 +103,7 @@ class TingkeTimerPage extends ConsumerWidget {
                   ],
                 ),
                 const SizedBox(height: 12),
-                FocusHistoryCalendarWidget(history: timer.history),
+                FocusHistoryCalendarWidget(history: history),
               ],
             ),
           ),
@@ -105,7 +118,7 @@ class TingkeTimerPage extends ConsumerWidget {
                     ?.copyWith(fontWeight: FontWeight.w700),
               ),
             ),
-            if (timer.sessions.isNotEmpty)
+            if (history.sessions.isNotEmpty)
               TextButton.icon(
                 onPressed: () => _confirmClear(context, notifier),
                 icon: const Icon(Icons.delete_sweep_outlined, size: 18),
@@ -114,12 +127,12 @@ class TingkeTimerPage extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 6),
-        if (!timer.initialized)
+        if (!initialized)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 28),
             child: Center(child: CircularProgressIndicator()),
           )
-        else if (timer.sessions.isEmpty)
+        else if (history.sessions.isEmpty)
           TingkeGlassPanel(
             padding: EdgeInsets.zero,
             child: Padding(
@@ -144,9 +157,9 @@ class TingkeTimerPage extends ConsumerWidget {
             padding: EdgeInsets.zero,
             child: Column(
               children: [
-                for (var i = 0; i < timer.sessions.length && i < 12; i++) ...[
+                for (var i = 0; i < history.sessions.length && i < 12; i++) ...[
                   if (i > 0) const Divider(height: 1, indent: 64),
-                  _SessionTile(session: timer.sessions[i]),
+                  _SessionTile(session: history.sessions[i]),
                 ],
               ],
             ),
@@ -182,14 +195,13 @@ class TingkeTimerPage extends ConsumerWidget {
   }
 }
 
-class _TimerCard extends StatelessWidget {
-  const _TimerCard({required this.timer, required this.notifier});
-
-  final FocusTimerState timer;
-  final FocusTimerNotifier notifier;
+class _TimerCard extends ConsumerWidget {
+  const _TimerCard();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final timer = ref.watch(focusTimerProvider);
+    final notifier = ref.read(focusTimerProvider.notifier);
     final cs = Theme.of(context).colorScheme;
     final isBreak = timer.isBreak;
     final accent = isBreak ? cs.tertiary : cs.primary;
@@ -238,7 +250,9 @@ class _TimerCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 18),
-            SizedBox.square(
+            // 圆环与时间每 200ms 更新一次，独立成层避免带动整张玻璃面板重绘。
+            RepaintBoundary(
+              child: SizedBox.square(
               dimension: 244,
               child: Stack(
                 fit: StackFit.expand,
@@ -285,6 +299,7 @@ class _TimerCard extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
             ),
             if (timer.mode == FocusTimerMode.pomodoro) ...[
               const SizedBox(height: 14),

@@ -11,48 +11,50 @@ class TingkeAuroraBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: dark
-                ? const [
-                    Color(0xFF06151B),
-                    Color(0xFF0A1E2B),
-                    Color(0xFF11142A),
-                  ]
-                : const [
-                    Color(0xFFE6F7F4),
-                    Color(0xFFEEF1FF),
-                    Color(0xFFFCEFF6),
-                  ],
+    return RepaintBoundary(
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: dark
+                  ? const [
+                      Color(0xFF06151B),
+                      Color(0xFF0A1E2B),
+                      Color(0xFF11142A),
+                    ]
+                  : const [
+                      Color(0xFFE6F7F4),
+                      Color(0xFFEEF1FF),
+                      Color(0xFFFCEFF6),
+                    ],
+            ),
           ),
-        ),
-        child: Stack(
-          children: [
-            Positioned(
-              top: -100,
-              left: -70,
-              child: _GlowBlob(
-                size: 310,
-                colors: dark
-                    ? const [Color(0x770B7A75), Color(0x000B7A75)]
-                    : const [Color(0x660B7A75), Color(0x000B7A75)],
+          child: Stack(
+            children: [
+              Positioned(
+                top: -100,
+                left: -70,
+                child: _GlowBlob(
+                  size: 310,
+                  colors: dark
+                      ? const [Color(0x770B7A75), Color(0x000B7A75)]
+                      : const [Color(0x660B7A75), Color(0x000B7A75)],
+                ),
               ),
-            ),
-            Positioned(
-              top: 110,
-              right: -110,
-              child: _GlowBlob(
-                size: 330,
-                colors: dark
-                    ? const [Color(0x663B5BFF), Color(0x003B5BFF)]
-                    : const [Color(0x558C9BFF), Color(0x008C9BFF)],
+              Positioned(
+                top: 110,
+                right: -110,
+                child: _GlowBlob(
+                  size: 330,
+                  colors: dark
+                      ? const [Color(0x663B5BFF), Color(0x003B5BFF)]
+                      : const [Color(0x558C9BFF), Color(0x008C9BFF)],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -102,7 +104,9 @@ class TingkeGlassPanel extends StatelessWidget {
         ? Colors.white.withValues(alpha: 0.075)
         : Colors.white.withValues(alpha: 0.46);
     final shape = BorderRadius.circular(radius);
-    final panel = DecoratedBox(
+    // 独立成层：面板内容变化（文字、进度等）时不会连带重录背景模糊。
+    final panel = RepaintBoundary(
+      child: DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: shape,
         boxShadow: [
@@ -139,6 +143,7 @@ class TingkeGlassPanel extends StatelessWidget {
           ),
         ),
       ),
+      ),
     );
     if (margin == null) return panel;
     return Padding(padding: margin!, child: panel);
@@ -163,24 +168,26 @@ class TingkeGlassCircleIcon extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final cs = Theme.of(context).colorScheme;
     final shape = BorderRadius.circular(size / 2);
-    return SizedBox(
-      width: size,
-      height: size,
-      child: ClipRRect(
-        borderRadius: shape,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: dark
-                  ? Colors.white.withValues(alpha: 0.10)
-                  : Colors.white.withValues(alpha: 0.55),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: dark ? 0.2 : 0.75),
+    return RepaintBoundary(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: ClipRRect(
+          borderRadius: shape,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: dark
+                    ? Colors.white.withValues(alpha: 0.10)
+                    : Colors.white.withValues(alpha: 0.55),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: dark ? 0.2 : 0.75),
+                ),
               ),
+              child: Icon(icon, size: iconSize, color: cs.primary),
             ),
-            child: Icon(icon, size: iconSize, color: cs.primary),
           ),
         ),
       ),
@@ -210,7 +217,8 @@ class TingkeGlassCircleButton extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final cs = Theme.of(context).colorScheme;
     final shape = BorderRadius.circular(size / 2);
-    Widget button = SizedBox(
+    Widget button = RepaintBoundary(
+      child: SizedBox(
       width: size,
       height: size,
       child: ClipRRect(
@@ -239,6 +247,7 @@ class TingkeGlassCircleButton extends StatelessWidget {
             ),
           ),
         ),
+      ),
       ),
     );
     if (tooltip != null) {

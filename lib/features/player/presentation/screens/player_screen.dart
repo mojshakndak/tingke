@@ -41,53 +41,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   /// `/queue` 的 push 是否在途（见 onSelected 里 play_queue 分支的说明）。
   bool _queuePushInFlight = false;
-  bool _isSeeking = false;
   double _dismissDragDistance = 0;
-  Timer? _positionTimer;
-  Duration _position = Duration.zero;
-  Duration _duration = Duration.zero;
-
-  void _syncProgressFromProvider({bool notify = false}) {
-    if (_isSeeking) return;
-    final playerState = ref.read(playerProvider);
-    final newPos = playerState.position;
-    final newDur = playerState.duration;
-    if (newPos == _position && newDur == _duration) return;
-
-    if (notify) {
-      if (!mounted) return;
-      setState(() {
-        _position = newPos;
-        _duration = newDur;
-      });
-      return;
-    }
-
-    _position = newPos;
-    _duration = newDur;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _syncProgressFromProvider();
-    _positionTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
-      _syncProgressFromProvider(notify: true);
-    });
-  }
-
-  @override
-  void dispose() {
-    _positionTimer?.cancel();
-    super.dispose();
-  }
-
-  String _formatDuration(Duration d) {
-    final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
-  }
 
   void _returnToSource() {
     final from = GoRouterState.of(context).uri.queryParameters['from'];
@@ -188,8 +142,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       ),
     );
     final notifier = ref.read(playerProvider.notifier);
-    final position = _position;
-    final duration = _duration;
     final scheme = Theme.of(context).colorScheme;
     final tokens = DesignTokens.of(context);
 
@@ -423,6 +375,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                   onTap: _toggleLyrics,
                                   child: AnimatedSwitcher(
                                     duration: const Duration(milliseconds: 300),
+                                    switchInCurve: Curves.easeOutCubic,
+                                    switchOutCurve: Curves.easeInCubic,
                                     child: _showLyrics
                                         ? SizedBox(
                                             key: const ValueKey(
@@ -480,6 +434,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                                 duration: const Duration(
                                                   milliseconds: 300,
                                                 ),
+                                                switchInCurve: Curves.easeOutCubic,
+                                                switchOutCurve: Curves.easeInCubic,
                                                 child: Text(
                                                   song.name,
                                                   key: ValueKey(song.id),
@@ -498,6 +454,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                                 duration: const Duration(
                                                   milliseconds: 300,
                                                 ),
+                                                switchInCurve: Curves.easeOutCubic,
+                                                switchOutCurve: Curves.easeInCubic,
                                                 child: Text(
                                                   song.artistNames,
                                                   key: ValueKey(
@@ -586,59 +544,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                 ),
                               ),
                               const SizedBox(height: 20),
-                              // Progress bar. `AppSlider` is the shared skin
-                              // (48 dp row, 4 dp track, token colours); the callbacks
-                              // and the `duration == 0 -> max 1` guard are unchanged.
-                              AppSlider(
-                                value: duration.inMilliseconds > 0
-                                    ? position.inMilliseconds.toDouble().clamp(
-                                        0,
-                                        duration.inMilliseconds.toDouble(),
-                                      )
-                                    : 0,
-                                max: duration.inMilliseconds > 0
-                                    ? duration.inMilliseconds.toDouble()
-                                    : 1,
-                                onChangeStart: (_) {
-                                  setState(() => _isSeeking = true);
-                                },
-                                onChanged: (v) {
-                                  setState(() {
-                                    _position = Duration(
-                                      milliseconds: v.toInt(),
-                                    );
-                                  });
-                                },
-                                onChangeEnd: (v) {
-                                  final target = Duration(
-                                    milliseconds: v.toInt(),
-                                  );
-                                  setState(() {
-                                    _isSeeking = false;
-                                    _position = target;
-                                  });
-                                  unawaited(notifier.seek(target));
-                                },
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                ),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      _formatDuration(position),
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                    Text(
-                                      _formatDuration(duration),
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                              // 进度条与时间单独订阅播放位置，避免整页每秒重建。
+                              const _PlayerProgressBar(),
                               const SizedBox(height: 16),
                               // Controls
                               Row(
@@ -821,6 +728,117 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         ),
       );
     }
+  }
+}
+
+/// 播放页的进度条 + 时间显示。
+///
+/// 单独持有 1 秒定时器只重建这一小块，父级播放页不再因为进度刷新而每秒重建
+/// 整个页面（封面轮播、按钮、动画层都保持不动）。
+class _PlayerProgressBar extends ConsumerStatefulWidget {
+  const _PlayerProgressBar();
+
+  @override
+  ConsumerState<_PlayerProgressBar> createState() => _PlayerProgressBarState();
+}
+
+class _PlayerProgressBarState extends ConsumerState<_PlayerProgressBar> {
+  bool _isSeeking = false;
+  Timer? _positionTimer;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncFromProvider();
+    _positionTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      _syncFromProvider(notify: true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _positionTimer?.cancel();
+    super.dispose();
+  }
+
+  void _syncFromProvider({bool notify = false}) {
+    if (_isSeeking) return;
+    final playerState = ref.read(playerProvider);
+    final newPos = playerState.position;
+    final newDur = playerState.duration;
+    if (newPos == _position && newDur == _duration) return;
+    if (notify) {
+      if (!mounted) return;
+      setState(() {
+        _position = newPos;
+        _duration = newDur;
+      });
+      return;
+    }
+    _position = newPos;
+    _duration = newDur;
+  }
+
+  String _formatDuration(Duration d) {
+    final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final notifier = ref.read(playerProvider.notifier);
+    final position = _position;
+    final duration = _duration;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Progress bar. `AppSlider` is the shared skin
+        // (48 dp row, 4 dp track, token colours); the callbacks
+        // and the `duration == 0 -> max 1` guard are unchanged.
+        AppSlider(
+          value: duration.inMilliseconds > 0
+              ? position.inMilliseconds.toDouble().clamp(
+                  0,
+                  duration.inMilliseconds.toDouble(),
+                )
+              : 0,
+          max: duration.inMilliseconds > 0
+              ? duration.inMilliseconds.toDouble()
+              : 1,
+          onChangeStart: (_) {
+            setState(() => _isSeeking = true);
+          },
+          onChanged: (v) {
+            setState(() {
+              _position = Duration(milliseconds: v.toInt());
+            });
+          },
+          onChangeEnd: (v) {
+            final target = Duration(milliseconds: v.toInt());
+            setState(() {
+              _isSeeking = false;
+              _position = target;
+            });
+            unawaited(notifier.seek(target));
+          },
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(_formatDuration(position), style: const TextStyle(fontSize: 12)),
+              Text(_formatDuration(duration), style: const TextStyle(fontSize: 12)),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
 

@@ -2103,6 +2103,15 @@ class AppDatabase extends _$AppDatabase {
       await _dropRemovedIndexes(m);
     },
     onUpgrade: (m, from, to) async {
+      if (from > to) {
+        // 降级（drift 的升级/降级都走这里）：曾安装过的 1.16.x 是 schema v5，
+        // 多一张电台失败日志表 radio_logs。回退到 v4 时只丢弃这张表，
+        // 其余用户数据原样保留。
+        if (from >= 5) {
+          await m.database.customStatement('DROP TABLE IF EXISTS radio_logs');
+        }
+        return;
+      }
       if (from < 2) {
         // Pre-existing data is preserved: the new columns stay null, and the
         // library falls back to a name-based lookup for records written before

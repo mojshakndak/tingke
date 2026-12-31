@@ -1054,8 +1054,11 @@ class TogetherController extends StateNotifier<TogetherState> {
     if (rtt < 0) return;
     if (rtt <= _bestRttMs + 80) {
       if (rtt < _bestRttMs) _bestRttMs = rtt;
-      _clockOffsetMs = t1.toInt() + rtt ~/ 2 - t2;
-      if (mounted) {
+      final nextOffset = t1.toInt() + rtt ~/ 2 - t2;
+      // 几十毫秒内的对时抖动不触发整页重建（房间页订阅了完整状态）。
+      final changed = (nextOffset - _clockOffsetMs).abs() >= 20;
+      _clockOffsetMs = nextOffset;
+      if (mounted && changed) {
         state = state.copyWith(clockOffsetMs: _clockOffsetMs);
       }
     }

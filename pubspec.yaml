@@ -1,7 +1,7 @@
 name: tingke
 description: "Tingke: a personal Android music app and focus timer"
 publish_to: 'none'
-version: 1.14.0+50
+version: 1.15.0+51
 
 environment:
   # 3.13.0 与 Flutter 3.47.5 自带的 Dart 3.13.4 对齐。
@@ -147,3 +147,11 @@ flutter:
 # 2.2.x implementation. Functionality used by this app is unchanged.
 dependency_overrides:
   path_provider_android: 2.2.22
+
+# 本机离线构建/测试：sqlite3 默认会从 GitHub 下载预编译库，网络受限时改为读取
+# dsh/依赖/sqlite3 下的预编译库（相对路径，不含本机绝对路径）。
+hooks:
+  user_defines:
+    sqlite3:
+      source: test-sqlite3
+      directory: ../依赖/sqlite3/

@@ -87,7 +87,21 @@ class _LyricsDisplayState extends ConsumerState<LyricsDisplay>
         _playedCharacters.value = 0;
       }
       if (next != _position) {
-        setState(() => _position = next);
+        _position = next;
+        // 播放中当前行的逐字进度由 `_playedCharacters` 逐帧驱动，
+        // 只有换行、暂停或位置跳转才需要重建整张歌词列表。
+        final doc = _lastDocument;
+        final lineChanged =
+            doc == null ||
+            doc.lines.isEmpty ||
+            _findCurrentLine(
+                  doc.lines,
+                  applyLyricsOffset(next, _lyricsOffset),
+                ) !=
+                _currentLineIndex;
+        if (!player.isPlaying || lineChanged) {
+          setState(() {});
+        }
       }
       final shouldAnimate = player.isPlaying && widget.isVisible;
       if (shouldAnimate && !_progressTicker.isTicking) {
