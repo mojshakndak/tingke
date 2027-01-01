@@ -29,6 +29,31 @@ import '../glass/tingke_glass.dart';
 import '../l10n/tingke_strings.dart';
 import 'account_profile.dart';
 
+/// 打开歌单歌曲弹层：账号页的歌单与发现页的歌单推荐共用同一套展示
+/// （标题 + 随机播放/播放全部 + 复制到本地 + 可滚动歌曲列表）。
+Future<void> showPlaylistSongsSheet(
+  BuildContext context, {
+  required String title,
+  required Future<List<Song>> songsFuture,
+  String? copyName,
+  String? localPlaylistId,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (sheetContext) => SizedBox(
+      height: MediaQuery.sizeOf(sheetContext).height * 0.82,
+      child: _SongsSheet(
+        title: title,
+        songsFuture: songsFuture,
+        copyName: copyName,
+        localPlaylistId: localPlaylistId,
+      ),
+    ),
+  );
+}
+
 class TingkeAccountPage extends ConsumerStatefulWidget {
   const TingkeAccountPage({super.key});
 
@@ -644,18 +669,11 @@ class _PlaylistsTab extends ConsumerWidget {
   void _openLocal(BuildContext context, WidgetRef ref, Playlist playlist) {
     final future = ref.read(myPlaylistsProvider.notifier).getSongs(playlist.id);
     unawaited(
-      showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (sheetContext) => SizedBox(
-          height: MediaQuery.sizeOf(sheetContext).height * 0.82,
-          child: _SongsSheet(
-            title: playlist.name,
-            songsFuture: future,
-            localPlaylistId: playlist.id,
-          ),
-        ),
+      showPlaylistSongsSheet(
+        context,
+        title: playlist.name,
+        songsFuture: future,
+        localPlaylistId: playlist.id,
       ),
     );
   }
@@ -693,18 +711,11 @@ class _PlaylistsTab extends ConsumerWidget {
         .read(platformPlaylistsProvider.notifier)
         .loadSongs(playlist);
     unawaited(
-      showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (sheetContext) => SizedBox(
-          height: MediaQuery.sizeOf(sheetContext).height * 0.82,
-          child: _SongsSheet(
-            title: playlist.name,
-            songsFuture: future,
-            copyName: playlist.name,
-          ),
-        ),
+      showPlaylistSongsSheet(
+        context,
+        title: playlist.name,
+        songsFuture: future,
+        copyName: playlist.name,
       ),
     );
   }

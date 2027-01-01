@@ -10,16 +10,20 @@ import 'package:tingke/core/widgets/song_cover.dart';
 import 'package:tingke/core/widgets/song_row.dart';
 import 'package:tingke/features/auth/presentation/providers/auth_provider.dart';
 import 'package:tingke/features/discovery/domain/listening_scene.dart';
+import 'package:tingke/features/library/presentation/providers/platform_playlists_provider.dart';
 import 'package:tingke/features/player/presentation/providers/player_provider.dart';
 import 'package:tingke/features/search/presentation/providers/aggregated_search_provider.dart';
 import 'package:tingke/models/platform_type.dart';
+import 'package:tingke/models/playlist.dart';
 import 'package:tingke/models/song.dart';
 import 'package:tingke/platform/base/platform_registry.dart';
 
+import '../account/tingke_account_page.dart' show showPlaylistSongsSheet;
 import '../glass/tingke_glass.dart';
 import '../l10n/tingke_strings.dart';
 import 'album_palette.dart';
 import 'l10n/recommendation_strings.dart';
+import 'playlist_recommendations.dart';
 import 'tingke_recommendations.dart';
 import 'tingke_scene_controller.dart';
 import 'tingke_scenes.dart';
@@ -55,12 +59,20 @@ class _TingkeDiscoverPageState extends ConsumerState<TingkeDiscoverPage> {
         unawaited(
           ref.read(tingkeRecommendationsProvider.notifier).ensureLoaded(),
         );
+        unawaited(
+          ref.read(tingkeRecommendedPlaylistsProvider.notifier).ensureLoaded(),
+        );
       }
     });
   }
 
-  Future<void> _refreshRecommendations() =>
-      ref.read(tingkeRecommendationsProvider.notifier).refresh();
+  Future<void> _refreshRecommendations() async {
+    // 歌曲与歌单一起换一批（歌单来自推荐源顺位第一位的可用源）。
+    await Future.wait([
+      ref.read(tingkeRecommendationsProvider.notifier).refresh(),
+      ref.read(tingkeRecommendedPlaylistsProvider.notifier).refresh(),
+    ]);
+  }
 
   @override
   void dispose() {
@@ -142,6 +154,7 @@ class _TingkeDiscoverPageState extends ConsumerState<TingkeDiscoverPage> {
     final search = ref.watch(tingkeSearchProvider);
     final loggedIn = _anyLoggedIn(auth);
     final rec = ref.watch(tingkeRecommendationsProvider);
+    final playlistRec = ref.watch(tingkeRecommendedPlaylistsProvider);
     final sceneState = ref.watch(tingkeSceneProvider);
     final titleColor = dark ? Colors.white : const Color(0xFF10201E);
 
@@ -264,6 +277,7 @@ class _TingkeDiscoverPageState extends ConsumerState<TingkeDiscoverPage> {
                     ],
                     _RecommendationCard(
                       state: rec,
+                      playlists: playlistRec,
                       onRefresh: () => unawaited(_refreshRecommendations()),
                     ),
                   ],
@@ -401,6 +415,20 @@ class _TingkeDiscoverPageState extends ConsumerState<TingkeDiscoverPage> {
                             },
                           ),
                         ],
+                      ],
+                      if (sceneState.playlists.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        _PlaylistRecommendationStrip(
+                          listKey: ValueKey(
+                            'tingke-scene-playlists-${sceneState.selectedSceneId}',
+                          ),
+                          title: Tk.discoverScenePlaylistsTitle,
+                          playlists: sceneState.playlists,
+                          sourceLabel: sceneState.playlistSource?.displayName,
+                          onTap: (playlist) => unawaited(
+                            _openPlaylistSheet(context, ref, playlist),
+                          ),
+                        ),
                       ],
                     ],
                   ),
@@ -628,9 +656,14 @@ class _LoginCard extends StatelessWidget {
 }
 
 class _RecommendationCard extends ConsumerWidget {
-  const _RecommendationCard({required this.state, required this.onRefresh});
+  const _RecommendationCard({
+    required this.state,
+    required this.playlists,
+    required this.onRefresh,
+  });
 
   final TingkeRecommendationState state;
+  final TingkePlaylistRecommendationState playlists;
   final VoidCallback onRefresh;
 
   @override
@@ -734,8 +767,161 @@ class _RecommendationCard extends ConsumerWidget {
             ),
             const SizedBox(height: 14),
           ],
+          if (playlists.playlists.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 0, 16),
+              child: _PlaylistRecommendationStrip(
+                listKey: ValueKey(
+                  'tingke-recommended-playlists-${playlists.revision}',
+                ),
+                title: Tk.discoverRecommendedPlaylistsTitle,
+                playlists: playlists.playlists,
+                sourceLabel: playlists.source?.displayName,
+                onTap: (playlist) =>
+                    unawaited(_openPlaylistSheet(context, ref, playlist)),
+              ),
+            ),
         ],
       ),
+    );
+  }
+}
+
+/// 打开推荐歌单的歌曲弹层（与账号页歌单展示同一套 UI）。
+Future<void> _openPlaylistSheet(
+  BuildContext context,
+  WidgetRef ref,
+  Playlist playlist,
+) async {
+  final future = ref
+      .read(platformPlaylistsProvider.notifier)
+      .loadSongs(playlist);
+  await showPlaylistSongsSheet(
+    context,
+    title: playlist.name,
+    songsFuture: future,
+    copyName: playlist.name,
+  );
+}
+
+/// 横向歌单推荐条：封面 + 名称 + 创建者/歌曲数，点击打开歌曲弹层。
+class _PlaylistRecommendationStrip extends StatelessWidget {
+  const _PlaylistRecommendationStrip({
+    required this.listKey,
+    required this.title,
+    required this.playlists,
+    required this.sourceLabel,
+    required this.onTap,
+  });
+
+  final Key listKey;
+  final String title;
+  final List<Playlist> playlists;
+  final String? sourceLabel;
+  final void Function(Playlist playlist) onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final titleColor = dark ? Colors.white : const Color(0xFF10201E);
+    final source = sourceLabel?.trim() ?? '';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.queue_music_rounded, size: 18, color: cs.primary),
+            const SizedBox(width: 6),
+            Text(
+              title,
+              style: textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: titleColor,
+              ),
+            ),
+            if (source.isNotEmpty) ...[
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  Tk.discoverPlaylistFromSource(source),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 180,
+          child: ListView.builder(
+            key: listKey,
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            itemExtent: 126,
+            itemCount: playlists.length,
+            itemBuilder: (context, index) {
+              final playlist = playlists[index];
+              final creator = playlist.creatorName?.trim() ?? '';
+              final subtitle = creator.isEmpty
+                  ? Tk.playlistSongCount(playlist.songCount)
+                  : '$creator · ${Tk.playlistSongCount(playlist.songCount)}';
+              return Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: InkWell(
+                  key: ValueKey(
+                    'playlist-rec-${playlist.platform.name}-${playlist.id}',
+                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () => onTap(playlist),
+                  child: SizedBox(
+                    width: 114,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SongCover(
+                          url: playlist.coverUrl,
+                          size: 114,
+                          radius: 16,
+                          accent: cs.primary,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          playlist.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: titleColor,
+                            height: 1.2,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: textTheme.bodySmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

@@ -338,6 +338,11 @@ class Tk {
   static const togetherSystemPlay = '继续播放';
   static const togetherSystemPause = '暂停了播放';
 
+  // 发现页歌单推荐
+  static const discoverRecommendedPlaylistsTitle = '推荐歌单';
+  static const discoverScenePlaylistsTitle = '场景歌单';
+  static String discoverPlaylistFromSource(String source) => '来自 $source';
+
   // 本机昵称与头像
   static const accountProfileDefaultName = '听刻用户';
   static const accountProfileSetNickname = '点击设置昵称';
