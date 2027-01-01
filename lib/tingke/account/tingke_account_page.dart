@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:tingke/core/design/design_tokens.dart';
 import 'package:tingke/core/theme/app_radius.dart';
+import 'package:tingke/core/utils/snackbar_helper.dart';
 import 'package:tingke/core/widgets/song_row.dart';
 import 'package:tingke/features/auth/presentation/providers/auth_provider.dart';
 import 'package:tingke/features/library/l10n/playlist_import_strings.dart';
@@ -24,6 +27,7 @@ import 'package:tingke/models/user.dart';
 import '../l10n/playlist_strings.dart';
 import '../glass/tingke_glass.dart';
 import '../l10n/tingke_strings.dart';
+import 'account_profile.dart';
 
 class TingkeAccountPage extends ConsumerStatefulWidget {
   const TingkeAccountPage({super.key});
@@ -110,22 +114,45 @@ class _TingkeAccountPageState extends ConsumerState<TingkeAccountPage> {
               ),
             ),
           ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: _ProfileCard(),
+          ),
+          const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              children: [
-                for (final platform in PlatformType.musicServices) ...[
-                  _AccountCard(
-                    platform: platform,
-                    auth: auth,
-                    user: auth.userFor(platform),
-                    onLogin: () => context.push('/login/${platform.name}'),
-                    onLogout: () => _logout(platform),
-                  ),
-                  if (platform != PlatformType.musicServices.last)
-                    const SizedBox(height: 8),
+            child: TingkeGlassPanel(
+              padding: EdgeInsets.zero,
+              child: ExpansionTile(
+                key: const Key('account-platforms-expansion'),
+                initiallyExpanded: false,
+                shape: const Border(),
+                collapsedShape: const Border(),
+                leading: Icon(
+                  Icons.link_rounded,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                title: const Text(Tk.accountProfilePlatformsTitle),
+                subtitle: Text(
+                  _loggedInCount(auth) > 0
+                      ? '${Tk.accountProfileLoggedInCount(_loggedInCount(auth))} · ${Tk.accountProfilePlatformsHint}'
+                      : Tk.accountProfilePlatformsHint,
+                ),
+                childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+                children: [
+                  for (final platform in PlatformType.musicServices) ...[
+                    _AccountCard(
+                      platform: platform,
+                      auth: auth,
+                      user: auth.userFor(platform),
+                      onLogin: () => context.push('/login/${platform.name}'),
+                      onLogout: () => _logout(platform),
+                    ),
+                    if (platform != PlatformType.musicServices.last)
+                      const SizedBox(height: 8),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
           const SizedBox(height: 8),
@@ -142,6 +169,214 @@ class _TingkeAccountPageState extends ConsumerState<TingkeAccountPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+int _loggedInCount(AuthState auth) =>
+    PlatformType.musicServices.where(auth.isLoggedIn).length;
+
+/// 设置昵称弹窗：自己持有 TextEditingController，关闭动画结束后随路由一起销毁，
+/// 避免在外面 await 之后立刻 dispose 导致退场动画还在引用已释放的 controller。
+class _NicknameDialog extends StatefulWidget {
+  const _NicknameDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_NicknameDialog> createState() => _NicknameDialogState();
+}
+
+class _NicknameDialogState extends State<_NicknameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text(Tk.accountProfileEditNicknameTitle),
+      content: TextField(
+        key: const Key('account-nickname-input'),
+        controller: _controller,
+        maxLength: 16,
+        autofocus: true,
+        decoration: const InputDecoration(
+          hintText: Tk.accountProfileNicknameHint,
+        ),
+        onSubmitted: (value) => Navigator.of(context).pop(value),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text(Tk.cancel),
+        ),
+        FilledButton(
+          key: const Key('account-nickname-save'),
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text(Tk.save),
+        ),
+      ],
+    );
+  }
+}
+
+/// 听刻本机昵称与头像卡片：三端平台账号折叠在它下方。
+class _ProfileCard extends ConsumerWidget {
+  const _ProfileCard();
+
+  Future<void> _editNickname(BuildContext context, WidgetRef ref) async {
+    final notifier = ref.read(accountProfileProvider.notifier);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (_) =>
+          _NicknameDialog(initial: ref.read(accountProfileProvider).nickname),
+    );
+    if (saved == null) return;
+    notifier.setNickname(saved);
+    if (context.mounted) {
+      showSuccessSnackBar(context, Tk.accountProfileNicknameSaved);
+    }
+  }
+
+  Future<void> _pickAvatar(BuildContext context, WidgetRef ref) async {
+    try {
+      final result = await FilePicker.pickFiles(
+        type: FileType.image,
+        allowMultiple: false,
+      );
+      final path = result?.files.singleOrNull?.path;
+      if (path == null || path.isEmpty) return;
+      final ok = await ref
+          .read(accountProfileProvider.notifier)
+          .setAvatarFromFile(path);
+      if (!ok && context.mounted) {
+        showErrorSnackBar(context, Tk.accountProfileAvatarFailed);
+      }
+    } catch (_) {
+      if (context.mounted) {
+        showErrorSnackBar(context, Tk.accountProfileAvatarFailed);
+      }
+    }
+  }
+
+  Future<void> _showAvatarActions(BuildContext context, WidgetRef ref) async {
+    final profile = ref.read(accountProfileProvider);
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text(Tk.accountProfileChangeAvatar),
+              onTap: () => Navigator.of(sheetContext).pop('pick'),
+            ),
+            if (profile.avatarPath.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.person_outline_rounded),
+                title: const Text(Tk.accountProfileClearAvatar),
+                onTap: () => Navigator.of(sheetContext).pop('clear'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    if (action == 'pick') {
+      await _pickAvatar(context, ref);
+    } else if (action == 'clear') {
+      await ref.read(accountProfileProvider.notifier).clearAvatar();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profile = ref.watch(accountProfileProvider);
+    final cs = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final nickname = profile.nickname.trim();
+    final avatarFile = profile.avatarPath.isNotEmpty
+        ? File(profile.avatarPath)
+        : null;
+    final hasAvatar = avatarFile != null && avatarFile.existsSync();
+    return TingkeGlassPanel(
+      padding: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+        child: Row(
+          children: [
+            GestureDetector(
+              key: const Key('account-avatar-button'),
+              onTap: () => unawaited(_showAvatarActions(context, ref)),
+              child: CircleAvatar(
+                radius: 30,
+                backgroundColor: cs.primary.withValues(alpha: 0.15),
+                backgroundImage: hasAvatar ? FileImage(avatarFile) : null,
+                child: hasAvatar
+                    ? null
+                    : Icon(Icons.person_rounded, size: 30, color: cs.primary),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: InkWell(
+                key: const Key('account-nickname-button'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => unawaited(_editNickname(context, ref)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              nickname.isEmpty
+                                  ? Tk.accountProfileDefaultName
+                                  : nickname,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.edit_outlined,
+                            size: 16,
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        nickname.isEmpty
+                            ? Tk.accountProfileSetNickname
+                            : Tk.accountProfilePlatformsHint,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -329,9 +564,7 @@ class _PlaylistsTab extends ConsumerWidget {
   Future<void> _refresh(WidgetRef ref, Set<PlatformType> loggedIn) async {
     await ref.read(myPlaylistsProvider.notifier).load();
     for (final platform in loggedIn) {
-      await ref
-          .read(platformPlaylistsProvider.notifier)
-          .loadPlatform(platform);
+      await ref.read(platformPlaylistsProvider.notifier).loadPlatform(platform);
     }
   }
 

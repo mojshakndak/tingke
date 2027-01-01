@@ -25,6 +25,7 @@ class Tk {
   static const goLogin = '去登录';
   static const retry = '重试';
   static const cancel = '取消';
+  static const save = '保存';
   static const close = '关闭';
   static const loading = '正在加载…';
   static const unknownError = '操作失败，请稍后重试';
@@ -327,8 +328,7 @@ class Tk {
   static const togetherClearCacheDone = '已清除一起听缓存';
   static String togetherTransferUnavailable(String name) =>
       name.isEmpty ? '对方也无法播放这首歌' : '对方也无法播放《$name》';
-  static String togetherSystemTransferDone(String name) =>
-      '已收到《$name》，正在播放';
+  static String togetherSystemTransferDone(String name) => '已收到《$name》，正在播放';
   static const togetherSystemJoined = '加入了房间';
   static const togetherSystemLeft = '离开了房间';
   static const togetherSystemSeek = '快进到了';
@@ -337,4 +337,18 @@ class Tk {
   static const togetherSystemPrevious = '切到了上一首';
   static const togetherSystemPlay = '继续播放';
   static const togetherSystemPause = '暂停了播放';
+
+  // 本机昵称与头像
+  static const accountProfileDefaultName = '听刻用户';
+  static const accountProfileSetNickname = '点击设置昵称';
+  static const accountProfileEditNicknameTitle = '设置昵称';
+  static const accountProfileNicknameHint = '输入昵称（最多 16 个字）';
+  static const accountProfileNicknameSaved = '昵称已保存';
+  static const accountProfileChangeAvatar = '更换头像';
+  static const accountProfileClearAvatar = '恢复默认头像';
+  static const accountProfileAvatarFailed = '头像设置失败';
+  static const accountProfilePlatformsTitle = '平台账号';
+  static const accountProfilePlatformsHint = '网易云 / QQ音乐 / 酷狗（点击展开）';
+  static String accountProfileLoggedInCount(int count) => '已连接 $count 个平台';
+  static const accountProfilePlatformsEmpty = '未连接任何平台';
 }
