@@ -3,6 +3,29 @@ import 'package:tingke/platform/kugou/kugou_api.dart';
 import 'package:tingke/platform/kugou/kugou_platform.dart';
 
 void main() {
+  test(
+    'Kugou playlist search parses `img` covers and upgrades kgimg to https',
+    () async {
+      final platform = KugouPlatform(api: _KugouSearchPlaylistApi());
+
+      final playlists = await platform.searchPlaylists('热门歌单', limit: 2);
+
+      expect(playlists, hasLength(2));
+      expect(playlists[0].name, '歌单A');
+      expect(playlists[0].songCount, 12);
+      expect(
+        playlists[0].coverUrl,
+        'https://c1.kgimg.com/custom/150/a.jpg',
+        reason: '搜索接口封面字段是 img；kgimg.com 不在明文白名单里，要升级 https',
+      );
+      expect(
+        playlists[1].coverUrl,
+        'http://imge.kugou.com/mcommon/480/b.jpg',
+        reason: 'imgurl 的 {size} 模板仍需替换',
+      );
+    },
+  );
+
   test('Kugou user playlists parse list_create_list style responses', () async {
     final platform = KugouPlatform(api: _KugouPlaylistApi());
 
@@ -682,6 +705,35 @@ class _KugouPagedUserPlaylistApi extends KugouApi {
               'songname': 'User Song $i',
               'singername': 'User Artist',
             },
+        ],
+      },
+    };
+  }
+}
+
+class _KugouSearchPlaylistApi extends KugouApi {
+  @override
+  Future<Map<String, dynamic>> searchPlaylists(
+    String keyword, {
+    int page = 1,
+    int limit = 30,
+  }) async {
+    return {
+      'status': 1,
+      'data': {
+        'lists': [
+          {
+            'specialid': 1,
+            'specialname': '歌单A',
+            'song_count': 12,
+            'nickname': '小编',
+            'img': 'http://c1.kgimg.com/custom/150/a.jpg',
+          },
+          {
+            'specialid': 2,
+            'specialname': '歌单B',
+            'imgurl': 'http://imge.kugou.com/mcommon/{size}/b.jpg',
+          },
         ],
       },
     };

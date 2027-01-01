@@ -69,12 +69,7 @@ class NeteaseApi {
       final name = first.substring(0, index).trim();
       final value = first.substring(index + 1).trim();
       if (name.isEmpty || value.isEmpty) continue;
-      if (const {
-        'MUSIC_U',
-        '__csrf',
-        'MUSIC_A',
-        'MUSIC_R_U',
-      }.contains(name)) {
+      if (const {'MUSIC_U', '__csrf', 'MUSIC_A', 'MUSIC_R_U'}.contains(name)) {
         continue;
       }
       _anonCookies[name] = value;
@@ -133,6 +128,10 @@ class NeteaseApi {
         path,
         queryParameters: query,
         data: data,
+        // Dio 5 会把 Map 默认按 application/json 发送，而网易云 /api/cloudsearch/pc
+        // 对 JSON 请求体直接回 400「参数错误」（歌单搜索 type=1000 尤其明显）。
+        // 网页端与 curl 都是表单编码，这里显式指定 form-urlencoded。
+        options: Options(contentType: Headers.formUrlEncodedContentType),
       );
       return _asMap(response.data);
     } on Object catch (error) {
@@ -166,9 +165,7 @@ class NeteaseApi {
     }
     if (code == null || code == 200 || code == 0) return;
     final message =
-        response['message'] ??
-        response['msg'] ??
-        'request failed (code $code)';
+        response['message'] ?? response['msg'] ?? 'request failed (code $code)';
     throw ApiException(
       statusCode: code,
       message: message.toString(),
@@ -215,11 +212,7 @@ class NeteaseApi {
     try {
       final response = await _dio.post(
         NeteaseEndpoints.qrCheck,
-        queryParameters: {
-          'key': key,
-          'type': '3',
-          'timestamp': _timestamp(),
-        },
+        queryParameters: {'key': key, 'type': '3', 'timestamp': _timestamp()},
       );
       final data = _asMap(response.data);
       final code = _codeOf(data) ?? -1;
@@ -269,7 +262,9 @@ class NeteaseApi {
       }
     }
     if (pairs.isEmpty) return null;
-    return pairs.entries.map((entry) => '${entry.key}=${entry.value}').join('; ');
+    return pairs.entries
+        .map((entry) => '${entry.key}=${entry.value}')
+        .join('; ');
   }
 
   Future<Map<String, dynamic>> account() async {
@@ -280,7 +275,9 @@ class NeteaseApi {
       // Some web builds answer the legacy path with an empty profile even
       // when MUSIC_U is valid; try the current `/api/w/...` alias once.
       try {
-        final fallback = await _get('${NeteaseEndpoints.host}/api/w/nuser/account/get');
+        final fallback = await _get(
+          '${NeteaseEndpoints.host}/api/w/nuser/account/get',
+        );
         if (fallback['profile'] is Map) response = fallback;
       } catch (error) {
         debugPrint('Netease account fallback error: $error');
@@ -310,12 +307,7 @@ class NeteaseApi {
   }) async {
     final response = await _post(
       NeteaseEndpoints.search,
-      data: {
-        's': keyword,
-        'type': '1',
-        'limit': '$limit',
-        'offset': '$offset',
-      },
+      data: {'s': keyword, 'type': '1', 'limit': '$limit', 'offset': '$offset'},
     );
     _ensureOk(response);
     final result = response['result'];
@@ -417,10 +409,7 @@ class NeteaseApi {
   }
 
   Future<List<dynamic>> likeIds(String uid) async {
-    final response = await _get(
-      NeteaseEndpoints.likeGet,
-      query: {'uid': uid},
-    );
+    final response = await _get(NeteaseEndpoints.likeGet, query: {'uid': uid});
     final code = _codeOf(response);
     if (code == 301 || code == 302) throw LoginExpiredException();
     final ids = response['ids'];
@@ -503,11 +492,7 @@ class NeteaseApi {
   }) async {
     final response = await _post(
       NeteaseEndpoints.playlistSubscribe,
-      query: {
-        'id': playlistId,
-        't': collect ? '1' : '2',
-        'csrf_token': csrf,
-      },
+      query: {'id': playlistId, 't': collect ? '1' : '2', 'csrf_token': csrf},
     );
     return _codeOf(response) == 200;
   }

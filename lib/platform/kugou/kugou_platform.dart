@@ -1439,6 +1439,26 @@ class KugouPlatform extends MusicPlatform {
     return url.replaceAll('{size}', '480');
   }
 
+  /// 歌单封面 URL 归一化：
+  /// * `{size}` 模板替换成 480；
+  /// * 协议相对地址 `//...` 补成 `https:`；
+  /// * `*.kgimg.com` 不在明文放行白名单里（network_security_config 只放行
+  ///   kugou.com / kgcdn.com 等），http 图片会被系统拦截，统一升级为 https
+  ///   （实测 c1.kgimg.com 支持 https）。
+  String? _normalizeCoverUrl(String? url) {
+    final text = url?.trim();
+    if (text == null || text.isEmpty || text == 'null') return null;
+    var normalized = text.replaceAll('{size}', '480');
+    if (normalized.startsWith('//')) return 'https:$normalized';
+    if (normalized.startsWith('http://')) {
+      final host = Uri.tryParse(normalized)?.host.toLowerCase() ?? '';
+      if (host == 'kgimg.com' || host.endsWith('.kgimg.com')) {
+        normalized = normalized.replaceFirst('http://', 'https://');
+      }
+    }
+    return normalized;
+  }
+
   @override
   Future<List<Song>> getNewSongs({
     int limit = 100,
@@ -1608,8 +1628,12 @@ class KugouPlatform extends MusicPlatform {
   }
 
   Playlist _parsePlaylist(dynamic p, {required bool editable}) {
-    final cover = (p['imgurl'] ?? p['image'] ?? p['pic'] ?? p['cover'])
-        ?.toString();
+    // 酷狗歌单搜索（complexsearch /v1/search/special）返回的封面字段叫 `img`，
+    // 与用户歌单里的 `imgurl`/`pic` 不同；漏掉它会让推荐歌单封面全部为空。
+    final cover = _normalizeCoverUrl(
+      (p['imgurl'] ?? p['img'] ?? p['image'] ?? p['pic'] ?? p['cover'])
+          ?.toString(),
+    );
     final detailId =
         (p['global_collection_id'] ??
                 p['global_specialid'] ??
@@ -1640,7 +1664,7 @@ class KugouPlatform extends MusicPlatform {
                 .toString(),
           ) ??
           0,
-      coverUrl: cover?.replaceAll('{size}', '480'),
+      coverUrl: cover,
       creatorName: (p['nickname'] ?? p['username'])?.toString(),
       editable: editable,
       collected: !editable,
