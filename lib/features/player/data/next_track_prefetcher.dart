@@ -8,6 +8,20 @@ import '../../../models/audio_quality.dart';
 import '../../../models/platform_type.dart';
 import '../../../models/song.dart';
 
+/// 主源（歌曲所属平台）预取到的一条可播直链及其实际音质。
+class PrefetchPrimaryResult {
+  const PrefetchPrimaryResult({required this.url, required this.quality});
+
+  final String url;
+  final AudioLevel quality;
+}
+
+/// 主源预取器：从请求音质起逐级向下取流，返回第一条可播直链；全部失败返回 null。
+typedef PrefetchPrimaryResolver = Future<PrefetchPrimaryResult?> Function(
+  Song song,
+  AudioLevel quality,
+);
+
 /// 下一首预解析（Wave 1-A 步骤 3）。
 ///
 /// 队列/下标/音质变化时，后台把**后面 1~2 首**的直链解析出来并写进
@@ -28,12 +42,29 @@ class NextTrackPrefetcher {
     bool Function()? isOfflineModeEnabled,
     this._diagnostics,
     this.lookahead = 2,
+    this.primaryResolver,
+    this.onPrimaryResolved,
+    this.onPrimaryFailed,
   }) : assert(lookahead > 0, 'lookahead 至少要预解析 1 首'),
        _isOfflineModeEnabled = isOfflineModeEnabled ?? (() => false);
 
   final SourceMatchService _service;
   final bool Function() _isOfflineModeEnabled;
   final DiagnosticsService? _diagnostics;
+
+  /// 先试主源（歌曲所属平台）的预取器；成功就直接得到可播直链，切歌时零等待。
+  final PrefetchPrimaryResolver? primaryResolver;
+
+  /// 主源预取成功回调（播放器把直链放进内存预取缓存）。
+  final void Function(
+    Song song,
+    AudioLevel requestedQuality,
+    PrefetchPrimaryResult result,
+  )?
+  onPrimaryResolved;
+
+  /// 主源各档位都失败回调（播放器记一个短期负缓存，切歌时不再重复等主源超时）。
+  final void Function(Song song, AudioLevel requestedQuality)? onPrimaryFailed;
 
   /// 预解析后面几首（1~2，默认 2）。
   final int lookahead;
@@ -99,6 +130,40 @@ class NextTrackPrefetcher {
           if (request.generation != _generation) break;
           if (_isOfflineModeEnabled()) break;
           if (song.platform == PlatformType.local) continue;
+          // ① 先预取主源（歌曲所属平台）直链：成功则切歌时直接用，不用再等取流。
+          final primaryResolver = this.primaryResolver;
+          if (primaryResolver != null) {
+            try {
+              final primary = await primaryResolver(song, request.quality);
+              if (request.generation != _generation) break;
+              if (primary != null && primary.url.trim().isNotEmpty) {
+                onPrimaryResolved?.call(song, request.quality, primary);
+                _diagnostics?.record(
+                  'source_match',
+                  'next_track_prefetched',
+                  data: {
+                    'song_id': song.id,
+                    'platform': song.platform.name,
+                    'hit': true,
+                    'from_cache': false,
+                    'primary': true,
+                    'quality': primary.quality.name,
+                  },
+                );
+                continue;
+              }
+              onPrimaryFailed?.call(song, request.quality);
+            } catch (error, stack) {
+              onPrimaryFailed?.call(song, request.quality);
+              _diagnostics?.recordError(
+                'source_match.prefetchPrimary',
+                error,
+                stack,
+                data: {'song_id': song.id},
+              );
+            }
+          }
+          // ② 主源不可用：预解析跨源（写 SourceMatchCache，失败链换源时直接命中）。
           try {
             final resolution = await _service.resolveDetailed(
               song,

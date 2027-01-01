@@ -502,6 +502,61 @@ void main() {
     });
   });
 
+  group('并发搜索模式（生产换源加速）', () {
+    test('两个目标平台同时搜索；第一顺位不达标时落到下一个源', () async {
+      final cache = _MemorySourceMatchCache();
+      final qq = _MatchPlatform(
+        type: PlatformType.qq,
+        results: [_song('qq-p1', platform: PlatformType.qq, name: '完全另一首歌')],
+      );
+      final kugou = _MatchPlatform(
+        type: PlatformType.kugou,
+        results: [_song('kg-p1', platform: PlatformType.kugou, name: '夜曲')],
+      );
+      final service = _service(
+        cache: cache,
+        platforms: [qq, kugou],
+        parallel: true,
+      );
+
+      final resolution = await service.resolveDetailed(
+        _song('n-p1', name: '夜曲'),
+        AudioLevel.high,
+      );
+
+      expect(resolution.isResolved, isTrue);
+      expect(resolution.platform, PlatformType.kugou);
+      expect(qq.searchInvocationCount, 1);
+      expect(kugou.searchInvocationCount, 1, reason: '两个平台应同时发起搜索');
+    });
+
+    test('两个目标平台都达标时仍取第一顺位平台', () async {
+      final cache = _MemorySourceMatchCache();
+      final qq = _MatchPlatform(
+        type: PlatformType.qq,
+        results: [_song('qq-p2', platform: PlatformType.qq, name: '夜曲')],
+      );
+      final kugou = _MatchPlatform(
+        type: PlatformType.kugou,
+        results: [_song('kg-p2', platform: PlatformType.kugou, name: '夜曲')],
+      );
+      final service = _service(
+        cache: cache,
+        platforms: [qq, kugou],
+        parallel: true,
+      );
+
+      final resolution = await service.resolveDetailed(
+        _song('n-p2', name: '夜曲'),
+        AudioLevel.high,
+      );
+
+      expect(resolution.isResolved, isTrue);
+      expect(resolution.platform, PlatformType.qq);
+      expect(kugou.urlRequests, isEmpty, reason: '第一顺位已成功，不再向下取流');
+    });
+  });
+
   group('下一首预解析（步骤 3）', () {
     test('只预解析当前曲之后的 1~2 首：不含当前曲、不环绕', () async {
       final service = _CountingService(cache: _MemorySourceMatchCache());
@@ -690,6 +745,7 @@ SourceMatchService _service({
   bool autoSwitch = true,
   bool offline = false,
   SourceMatchSleep? sleep,
+  bool parallel = false,
 }) {
   return SourceMatchService(
     cache: cache,
@@ -698,6 +754,7 @@ SourceMatchService _service({
     isOfflineModeEnabled: () => offline,
     now: now ?? () => DateTime(2026),
     sleep: sleep ?? (_) async {},
+    parallelPlatformSearch: parallel,
   );
 }
 

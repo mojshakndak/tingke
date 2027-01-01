@@ -7,6 +7,9 @@ import 'package:tingke/core/diagnostics/diagnostics_service.dart';
 import 'package:tingke/core/platform/platform_utils.dart';
 import 'package:tingke/features/audio_effects/presentation/providers/audio_effects_provider.dart';
 import 'package:just_audio/just_audio.dart' as just_audio;
+import 'package:tingke/core/source_matching/source_match_cache.dart';
+import 'package:tingke/core/source_matching/source_match_service.dart';
+import 'package:tingke/features/player/data/next_track_prefetcher.dart';
 import 'package:tingke/features/player/presentation/providers/player_provider.dart';
 import 'package:tingke/features/player/data/media_kit_windows_audio_controller.dart';
 import 'package:tingke/features/player/data/playback_keep_alive_service.dart';
@@ -2501,6 +2504,100 @@ void main() {
 
       expect(notifier.state.error, '所有音源均不可用');
     });
+
+    test('预取主源直链后，切歌直接播放预取直链（不再取流）', () async {
+      final audio = _FakeAudioController();
+      final platform = _FakeMusicPlatform();
+      final service = SourceMatchService(
+        cache: _NoopSourceMatchCache(),
+        platforms: () => const [],
+      );
+      late PlayerNotifier notifier;
+      final prefetcher = NextTrackPrefetcher(
+        service: service,
+        primaryResolver: (song, quality) async => song.id == 'prefetch-2'
+            ? PrefetchPrimaryResult(
+                url: 'https://prefetched.test/prefetch-2.mp3',
+                quality: quality,
+              )
+            : null,
+        onPrimaryResolved: (song, quality, result) =>
+            notifier.debugRememberPrefetchedPlayback(song, quality, result),
+        onPrimaryFailed: (song, quality) =>
+            notifier.debugRememberPrefetchedPrimaryFailure(song, quality),
+      );
+      notifier = PlayerNotifier(
+        audioController: audio,
+        platformResolver: (_) => platform,
+        audioControllerFactory: () => _FakeAudioController(),
+        prefetcher: prefetcher,
+        stuckWatchdogInterval: Duration.zero,
+        keepAliveController: const NoopPlaybackKeepAliveController(),
+      );
+      addTearDown(notifier.dispose);
+
+      await notifier.playPlaylist([_song('prefetch-1'), _song('prefetch-2')]);
+      await pumpEventQueue(times: 20);
+
+      await notifier.playSong(_song('prefetch-2'));
+      await pumpEventQueue(times: 20);
+
+      expect(audio.lastUrl, 'https://prefetched.test/prefetch-2.mp3');
+      expect(
+        platform.requestedQualitiesFor('prefetch-2'),
+        isEmpty,
+        reason: '切歌命中预取直链，不应再调 getSongUrl',
+      );
+      expect(notifier.state.currentSong?.id, 'prefetch-2');
+    });
+
+    test('预取确认主源不可用后，切歌跳过主源重试直接换源', () async {
+      final audio = _FakeAudioController();
+      final platform = _ErroringUrlPlatform(failingIds: const {'fail-pf'});
+      final service = SourceMatchService(
+        cache: _NoopSourceMatchCache(),
+        platforms: () => const [],
+      );
+      late PlayerNotifier notifier;
+      final prefetcher = NextTrackPrefetcher(
+        service: service,
+        primaryResolver: (song, quality) async => null,
+        onPrimaryResolved: (song, quality, result) =>
+            notifier.debugRememberPrefetchedPlayback(song, quality, result),
+        onPrimaryFailed: (song, quality) =>
+            notifier.debugRememberPrefetchedPrimaryFailure(song, quality),
+      );
+      notifier = PlayerNotifier(
+        audioController: audio,
+        platformResolver: (_) => platform,
+        audioControllerFactory: () => _FakeAudioController(),
+        prefetcher: prefetcher,
+        crossSourceResolver: (song, quality) async => song.id == 'fail-pf'
+            ? const CrossSourceResult(
+                url: 'https://cross.test/fail-pf.mp3',
+                platform: PlatformType.qq,
+              )
+            : null,
+        stuckWatchdogInterval: Duration.zero,
+        keepAliveController: const NoopPlaybackKeepAliveController(),
+      );
+      addTearDown(notifier.dispose);
+
+      await notifier.playPlaylist([_song('prefetch-1'), _song('fail-pf')]);
+      await pumpEventQueue(times: 20);
+      platform.requestedQualities.clear();
+
+      await notifier.playSong(_song('fail-pf'));
+      await pumpEventQueue(times: 20);
+
+      expect(
+        platform.requestedQualitiesFor('fail-pf'),
+        isEmpty,
+        reason: '预取已确认主源不可用，切歌不再逐档重试主源',
+      );
+      expect(audio.lastUrl, 'https://cross.test/fail-pf.mp3');
+      expect(notifier.state.sourcePlatform, PlatformType.qq);
+    });
   });
 
   // Wave 0-A (P-1)：位置每秒 tick 一次，以前每次都重扫 likesProvider.songs
@@ -3275,3 +3372,21 @@ class _ControlledUrlPlatform extends _FakeMusicPlatform {
 /// failed on CI. A temp path is absolute everywhere.
 String _offlinePath(String name) =>
     '${Directory.systemTemp.path}${Platform.pathSeparator}$name';
+
+class _NoopSourceMatchCache implements SourceMatchCacheStore {
+  @override
+  Future<SourceMatchEntry?> get(
+    String songKey,
+    String targetPlatform, {
+    required DateTime now,
+  }) async => null;
+
+  @override
+  Future<void> put(SourceMatchEntry entry) async {}
+
+  @override
+  Future<void> invalidate(String songKey, String targetPlatform) async {}
+
+  @override
+  Future<int> purgeExpired({required DateTime now}) async => 0;
+}

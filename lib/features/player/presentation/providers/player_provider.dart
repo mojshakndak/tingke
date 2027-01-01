@@ -153,6 +153,7 @@ class _PlaybackFailure {
     required this.error,
     required this.requestId,
     required this.usedLocalFile,
+    this.skipPrimaryDownshift = false,
   });
 
   final Song song;
@@ -168,6 +169,30 @@ class _PlaybackFailure {
 
   /// 这次尝试用的是离线本地文件，降档/换源都无意义。
   final bool usedLocalFile;
+
+  /// 预取阶段已确认主源各档位都不可用：失败链跳过主源降档重试，直接走跨源。
+  final bool skipPrimaryDownshift;
+}
+
+/// 预取阶段确认主源不可用后，playSong 用它直接进入失败链（分类为 unavailable）。
+class _PrimarySourceUnavailableException implements Exception {
+  const _PrimarySourceUnavailableException();
+
+  @override
+  String toString() => '源不可用';
+}
+
+/// 预取到的主源可播直链（按请求音质键索引，短期有效）。
+class _PrefetchedPlayback {
+  const _PrefetchedPlayback({
+    required this.url,
+    required this.quality,
+    required this.fetchedAt,
+  });
+
+  final String url;
+  final AudioLevel quality;
+  final DateTime fetchedAt;
 }
 
 /// 播放错误提示的去重器（Wave 0-A / item 1）。
@@ -473,6 +498,107 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   /// 上一次已排入预解析的 `(playlist, index, quality)` key（Wave 1-A 步骤 3）。
   String? _lastPrefetchKey;
 
+  /// 预取到的主源直链：切歌时直接命中，免去 getSongUrl 的网络往返。
+  final Map<String, _PrefetchedPlayback> _prefetchedPlayback =
+      <String, _PrefetchedPlayback>{};
+
+  /// 预取阶段主源全部档位失败的时间戳（短期负缓存）：窗口内切到这首歌直接跳过
+  /// 主源取流与降档重试，走已预热的跨源缓存。
+  final Map<String, DateTime> _prefetchedPrimaryFailures = <String, DateTime>{};
+
+  static const Duration _prefetchedPlaybackTtl = Duration(minutes: 8);
+  static const Duration _prefetchedPrimaryFailureTtl = Duration(seconds: 20);
+  static const int _maxPrefetchedPlaybackEntries = 8;
+
+  String _prefetchKey(Song song, AudioLevel quality) =>
+      '${song.platform.name}:${song.id.trim().toLowerCase()}:${quality.name}';
+
+  void _rememberPrefetchedPlayback(
+    Song song,
+    AudioLevel requestedQuality,
+    PrefetchPrimaryResult result,
+  ) {
+    final url = result.url.trim();
+    if (url.isEmpty) return;
+    final key = _prefetchKey(song, requestedQuality);
+    _prefetchedPlayback.remove(key);
+    _prefetchedPlayback[key] = _PrefetchedPlayback(
+      url: url,
+      quality: result.quality,
+      fetchedAt: _now(),
+    );
+    _prefetchedPrimaryFailures.remove(key);
+    while (_prefetchedPlayback.length > _maxPrefetchedPlaybackEntries) {
+      _prefetchedPlayback.remove(_prefetchedPlayback.keys.first);
+    }
+  }
+
+  void _rememberPrefetchedPrimaryFailure(
+    Song song,
+    AudioLevel requestedQuality,
+  ) {
+    final key = _prefetchKey(song, requestedQuality);
+    _prefetchedPlayback.remove(key);
+    _prefetchedPrimaryFailures[key] = _now();
+    while (_prefetchedPrimaryFailures.length > 16) {
+      _prefetchedPrimaryFailures.remove(_prefetchedPrimaryFailures.keys.first);
+    }
+  }
+
+  String _prefetchSongPrefix(Song song) =>
+      '${song.platform.name}:${song.id.trim().toLowerCase()}:';
+
+  _PrefetchedPlayback? _takePrefetchedPlayback(Song song, AudioLevel quality) {
+    final key = _prefetchKey(song, quality);
+    var entry = _prefetchedPlayback.remove(key);
+    if (entry == null) {
+      // 「最高音质」偏好下，每首歌实际档位可能不同：预取按当时的档位入表，
+      // 播放时按解析后的档位查不到，这里按歌曲前缀兜底取走。
+      final prefix = _prefetchSongPrefix(song);
+      final match = _prefetchedPlayback.keys
+          .where((candidate) => candidate.startsWith(prefix))
+          .toList(growable: false);
+      if (match.isNotEmpty) entry = _prefetchedPlayback.remove(match.first);
+    }
+    if (entry == null) return null;
+    if (_now().difference(entry.fetchedAt) > _prefetchedPlaybackTtl) {
+      return null;
+    }
+    return entry;
+  }
+
+  bool _recentlyFailedPrimary(Song song, AudioLevel quality) {
+    final key = _prefetchKey(song, quality);
+    var failedAt = _prefetchedPrimaryFailures[key];
+    if (failedAt == null) {
+      final prefix = _prefetchSongPrefix(song);
+      final match = _prefetchedPrimaryFailures.keys
+          .where((candidate) => candidate.startsWith(prefix))
+          .toList(growable: false);
+      if (match.isNotEmpty) failedAt = _prefetchedPrimaryFailures[match.first];
+    }
+    if (failedAt == null) return false;
+    if (_now().difference(failedAt) > _prefetchedPrimaryFailureTtl) {
+      _prefetchedPrimaryFailures.remove(key);
+      return false;
+    }
+    return true;
+  }
+
+  /// 测试入口：模拟预取器拿到主源直链 / 确认主源不可用。
+  @visibleForTesting
+  void debugRememberPrefetchedPlayback(
+    Song song,
+    AudioLevel requestedQuality,
+    PrefetchPrimaryResult result,
+  ) => _rememberPrefetchedPlayback(song, requestedQuality, result);
+
+  @visibleForTesting
+  void debugRememberPrefetchedPrimaryFailure(
+    Song song,
+    AudioLevel requestedQuality,
+  ) => _rememberPrefetchedPrimaryFailure(song, requestedQuality);
+
   /// 喜欢歌曲的 key 集合，由 [updateLikedSongs] 增量维护（P-1）。
   final Set<String> _likedSongKeys = {};
 
@@ -613,10 +739,15 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   void _maybeScheduleNextTrackPrefetch(PlayerState nextState) {
     final prefetcher = _prefetcher;
     if (prefetcher == null) return;
+    final song = nextState.currentSong;
+    // 必须把当前曲目也算进 key：playPlaylist 先写 playlist（currentSong 还是
+    // null）再写 currentSong，只看 playlist/下标/音质时第二次 key 相同会被跳过，
+    // 导致刚开播时下一首完全没预取。
     final key =
         '${identityHashCode(nextState.playlist)}'
         ':${nextState.currentIndex}'
-        ':${nextState.currentQuality.name}';
+        ':${nextState.currentQuality.name}'
+        ':${song?.platform.name}:${song?.id}';
     if (key == _lastPrefetchKey) return;
     _lastPrefetchKey = key;
     if (nextState.currentSong == null) {
@@ -1192,7 +1323,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
             'platform.getAvailableQualities.playback',
             () => platform
                 .getAvailableQualities(song.id)
-                .timeout(const Duration(seconds: 8)),
+                .timeout(const Duration(seconds: 3)),
             data: {'platform': song.platform.name, 'song_id': song.id},
           );
     if (qualities.isEmpty) return state.currentQuality;
@@ -1235,6 +1366,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       // 失败链要用的上下文：这次尝试用的音质、以及是不是走的离线本地文件。
       var attemptedQuality = state.currentQuality;
       var usedLocalFile = false;
+      var skipPrimaryDownshift = false;
       try {
         _restoredSourceNeedsLoad = false;
         // 换曲即失效：A-B 循环属于上一首的时间轴。
@@ -1311,20 +1443,46 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           if (playbackQuality != state.currentQuality) {
             _setState(state.copyWith(currentQuality: playbackQuality));
           }
-          url = song.platform == PlatformType.local
-              ? _localSongPlaybackUrl(song.id)
-              : await DiagnosticsService.instance.measure(
-                  'platform.getSongUrl',
-                  () => platform!
-                      .getSongUrl(song.id, quality: playbackQuality)
-                      .timeout(const Duration(seconds: 10)),
-                  data: {
-                    'platform': song.platform.name,
-                    'song_id': song.id,
-                    'quality': playbackQuality.name,
-                    'quality_preference': state.qualityPreference.name,
-                  },
-                );
+          if (song.platform == PlatformType.local) {
+            url = _localSongPlaybackUrl(song.id);
+          } else {
+            // ① 切歌零等待：预取阶段已拿到的直链直接用（含主源向下降到的档位）。
+            final prefetched = _takePrefetchedPlayback(song, playbackQuality);
+            if (prefetched != null) {
+              attemptedQuality = prefetched.quality;
+              if (prefetched.quality != state.currentQuality) {
+                _setState(state.copyWith(currentQuality: prefetched.quality));
+              }
+              url = prefetched.url;
+              DiagnosticsService.instance.record(
+                'player',
+                'playback_used_prefetched_url',
+                data: {
+                  'song_id': song.id,
+                  'platform': song.platform.name,
+                  'quality': prefetched.quality.name,
+                },
+              );
+            } else if (_recentlyFailedPrimary(song, playbackQuality)) {
+              // ② 预取刚确认主源所有档位都取不到流：不再重复等主源超时，
+              //    直接进入失败链的跨源步骤（跨源结果已被预取写进缓存）。
+              skipPrimaryDownshift = true;
+              throw const _PrimarySourceUnavailableException();
+            } else {
+              url = await DiagnosticsService.instance.measure(
+                'platform.getSongUrl',
+                () => platform!
+                    .getSongUrl(song.id, quality: playbackQuality)
+                    .timeout(const Duration(seconds: 4)),
+                data: {
+                  'platform': song.platform.name,
+                  'song_id': song.id,
+                  'quality': playbackQuality.name,
+                  'quality_preference': state.qualityPreference.name,
+                },
+              );
+            }
+          }
         }
         final previewUrl = url.length > 80 ? '${url.substring(0, 80)}...' : url;
         debugPrint('playSong: got url=$previewUrl');
@@ -1411,6 +1569,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           error: e,
           requestId: requestId,
           usedLocalFile: usedLocalFile,
+          skipPrimaryDownshift: skipPrimaryDownshift,
         );
       }
     }, label: 'playSong');
@@ -1452,7 +1611,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         failure.platform != null;
     var attemptedCrossSource = false;
     if (canTryOtherSources) {
-      if (await _retryPlaybackWithLowerQuality(failure)) {
+      if (!failure.skipPrimaryDownshift &&
+          await _retryPlaybackWithLowerQuality(failure)) {
         _failureChainSkips = 0;
         return;
       }
@@ -1493,7 +1653,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
           'platform.getSongUrl.failureDownshift',
           () => platform
               .getSongUrl(failure.song.id, quality: quality)
-              .timeout(const Duration(seconds: 10)),
+              .timeout(const Duration(seconds: 3)),
           data: {'song_id': failure.song.id, 'quality': quality.name},
         );
         if (!mounted || failure.requestId != _playRequestId) return false;
@@ -1758,7 +1918,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (exception is NoVipMembershipException) {
       return PlaybackFailureKind.vipRequired;
     }
-    if (exception is SongNotAvailableException ||
+    if (error is _PrimarySourceUnavailableException ||
+        exception is SongNotAvailableException ||
         exception is QualityNotAvailableException ||
         exception is NotFoundException ||
         exception is LoginExpiredException) {
@@ -1839,7 +2000,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
             'platform.getSongUrl.restore',
             () => platform!
                 .getSongUrl(song.id, quality: quality)
-                .timeout(const Duration(seconds: 10)),
+                .timeout(const Duration(seconds: 4)),
             data: {
               'platform': song.platform.name,
               'song_id': song.id,
@@ -2530,13 +2691,56 @@ final playerProvider = StateNotifierProvider<PlayerNotifier, PlayerState>((
         ref.read(offlineCacheSettingsProvider).offlineMode,
     // 播放失败换源时按用户设置的播放源顺序依次尝试。
     platformPriority: () => ref.read(sourcePriorityProvider).playbackOrder,
+    // 换源要在用户无感的时间内完成：并发搜索、单次请求最多 3 秒、最多重试 1 次。
+    parallelPlatformSearch: true,
+    maxRetriesPerPlatform: 1,
+    retryBaseDelay: const Duration(milliseconds: 120),
+    requestTimeout: const Duration(seconds: 3),
   );
+  late final PlayerNotifier notifier;
   final prefetcher = NextTrackPrefetcher(
     service: sourceMatchService,
     isOfflineModeEnabled: () =>
         ref.read(offlineCacheSettingsProvider).offlineMode,
+    // 预取下一首的主源直链：先按当前档位取，不可用就逐级向下切换；
+    // 全部档位都取不到流时才去预热跨源（按播放源顺序的第一顺位开始）。
+    primaryResolver: (song, quality) async {
+      if (song.platform == PlatformType.local) return null;
+      final MusicPlatform platform;
+      try {
+        platform = PlatformRegistry.get(song.platform);
+      } catch (_) {
+        return null;
+      }
+      if (!platform.isLoggedIn) return null;
+      final levels = <AudioLevel>[
+        quality,
+        ...AudioLevel.values
+            .where((level) => level.index < quality.index)
+            .toList()
+            .reversed,
+      ];
+      for (final level in levels) {
+        try {
+          final url = await platform
+              .getSongUrl(song.id, quality: level)
+              .timeout(const Duration(seconds: 3));
+          final trimmed = url.trim();
+          if (trimmed.isNotEmpty) {
+            return PrefetchPrimaryResult(url: trimmed, quality: level);
+          }
+        } catch (_) {
+          // 这一档取不到流：继续向下试更低的档位。
+        }
+      }
+      return null;
+    },
+    onPrimaryResolved: (song, requestedQuality, result) =>
+        notifier._rememberPrefetchedPlayback(song, requestedQuality, result),
+    onPrimaryFailed: (song, requestedQuality) =>
+        notifier._rememberPrefetchedPrimaryFailure(song, requestedQuality),
   );
-  final notifier = PlayerNotifier(
+  notifier = PlayerNotifier(
     systemVolumeOnly: ref.watch(systemVolumeOnlyProvider),
     playbackMemoryStore: HivePlayerPlaybackMemoryStore(),
     // 断网时不要跳曲（见 _canSkipAfterPlaybackFailure）：这里把全局网络状态接进去。

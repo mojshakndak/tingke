@@ -117,6 +117,7 @@ class SourceMatchService {
     this.maxRetriesPerPlatform = 2,
     this.retryBaseDelay = const Duration(milliseconds: 300),
     this.requestTimeout = const Duration(seconds: 8),
+    this.parallelPlatformSearch = false,
   }) : _platforms = platforms ?? (() => PlatformRegistry.all),
        _isAutoSwitchEnabled = isAutoSwitchEnabled ?? (() => true),
        _isOfflineModeEnabled = isOfflineModeEnabled ?? (() => false),
@@ -152,6 +153,13 @@ class SourceMatchService {
   final int maxRetriesPerPlatform;
   final Duration retryBaseDelay;
   final Duration requestTimeout;
+
+  /// 是否并发搜索多个目标平台（默认 false：串行 + 退避，防风控）。
+  ///
+  /// 播放链路里换源需要"用户无感"：生产装配会打开它，两个目标平台的搜索同时
+  /// 发出、各自最多等 [requestTimeout]；评分与取流仍按播放源优先级顺序进行，
+  /// 第一顺位放不出来才向下一个源切换。
+  final bool parallelPlatformSearch;
 
   DiagnosticsService get _diag => _diagnostics ?? DiagnosticsService.instance;
 
@@ -201,6 +209,9 @@ class SourceMatchService {
 
     final identity = TrackIdentity.fromSong(song);
     final songKey = song.dedupeKey;
+    if (parallelPlatformSearch) {
+      return _resolveWithParallelSearch(song, identity, songKey, quality);
+    }
     var platformsQueried = 0;
     var bestScoreSeen = 0.0;
     var sawCandidate = false;
@@ -331,6 +342,154 @@ class SourceMatchService {
     );
   }
 
+  /// 并发搜索版本：先按优先级查缓存，再同时搜索最多
+  /// [maxPlatformsPerResolve] 个目标平台，最后仍按播放源优先级顺序评分/取流。
+  Future<SourceMatchResolution> _resolveWithParallelSearch(
+    Song song,
+    TrackIdentity identity,
+    String songKey,
+    AudioLevel quality,
+  ) async {
+    final targets = _targetPlatforms(song);
+    var bestScoreSeen = 0.0;
+    var sawCandidate = false;
+    var passedThreshold = false;
+
+    for (final platform in targets) {
+      final target = platform.platformType.name;
+      final cached = await _readCache(songKey, target);
+      final cachedUrl = cached?.url;
+      if (cached != null && cachedUrl != null) {
+        _diag.record(
+          'source_match',
+          'source_match_cache_hit',
+          data: {
+            'song_id': song.id,
+            'platform': target,
+            'target_song_id': cached.targetSongId,
+            'score': cached.score,
+          },
+        );
+        return SourceMatchResolution.resolved(
+          url: cachedUrl,
+          platform: platform.platformType,
+          targetSongId: cached.targetSongId,
+          score: cached.score,
+          fromCache: true,
+        );
+      }
+    }
+
+    final queried = targets
+        .take(maxPlatformsPerResolve)
+        .toList(growable: false);
+    if (queried.isEmpty) {
+      _diag.record(
+        'source_match',
+        'source_match_failed',
+        data: {
+          'song_id': song.id,
+          'platform': song.platform.name,
+          'candidate_found': false,
+          'passed_threshold': false,
+          'best_score': 0.0,
+        },
+      );
+      return SourceMatchResolution.failed(SourceMatchFailure.noCandidate);
+    }
+    final resultsList = await Future.wait([
+      for (final platform in queried) _searchWithRetry(platform, song),
+    ]);
+
+    for (var i = 0; i < queried.length; i++) {
+      final platform = queried[i];
+      final target = platform.platformType.name;
+      final results = resultsList[i];
+      final best = _bestCandidate(identity, results);
+      if (best != null) {
+        sawCandidate = true;
+        if (best.score > bestScoreSeen) bestScoreSeen = best.score;
+      }
+      if (best == null || best.score < scoreThreshold) {
+        _diag.record(
+          'source_match',
+          'source_match_rejected',
+          data: {
+            'song_id': song.id,
+            'platform': target,
+            'candidates': results.length,
+            'best_score': best?.score ?? 0,
+            'threshold': scoreThreshold,
+          },
+        );
+        continue;
+      }
+      passedThreshold = true;
+      final url = await _fetchUrl(platform, best.song, quality);
+      if (url == null) {
+        _diag.record(
+          'source_match',
+          'source_match_url_unavailable',
+          data: {
+            'song_id': song.id,
+            'platform': target,
+            'target_song_id': best.song.id,
+          },
+        );
+        continue;
+      }
+      final fetchedAt = _now();
+      await _writeCache(
+        SourceMatchEntry(
+          songKey: songKey,
+          targetPlatform: target,
+          targetSongId: best.song.id,
+          url: url,
+          urlFetchedAt: fetchedAt,
+          score: best.score,
+          expiresAt: fetchedAt.add(urlTtl),
+        ),
+      );
+      _diag.record(
+        'source_match',
+        'source_match_hit',
+        data: {
+          'song_id': song.id,
+          'platform': target,
+          'target_song_id': best.song.id,
+          'score': best.score,
+          'quality': quality.name,
+        },
+      );
+      return SourceMatchResolution.resolved(
+        url: url,
+        platform: platform.platformType,
+        targetSongId: best.song.id,
+        score: best.score,
+        fromCache: false,
+      );
+    }
+
+    _diag.record(
+      'source_match',
+      'source_match_failed',
+      data: {
+        'song_id': song.id,
+        'platform': song.platform.name,
+        'candidate_found': sawCandidate,
+        'passed_threshold': passedThreshold,
+        'best_score': bestScoreSeen,
+      },
+    );
+    return SourceMatchResolution.failed(
+      passedThreshold
+          ? SourceMatchFailure.urlUnavailable
+          : (sawCandidate
+                ? SourceMatchFailure.belowThreshold
+                : SourceMatchFailure.noCandidate),
+    );
+  }
+
   /// 打分：标题 0.5 / 主艺人 0.3 / 时长 0.2。
   ///
   /// * 时长：两侧都已知且差值 > [durationTolerance] → **0 分**（不合格）；
@@ -390,9 +549,8 @@ class SourceMatchService {
     }
 
     indexed.sort((a, b) {
-      final diff = rank(a.value.platformType).compareTo(
-        rank(b.value.platformType),
-      );
+      final diff = rank(a.value.platformType)
+          .compareTo(rank(b.value.platformType));
       return diff != 0 ? diff : a.key.compareTo(b.key);
     });
     return [for (final entry in indexed) entry.value];
@@ -415,7 +573,10 @@ class SourceMatchService {
   Future<List<Song>> _searchWithRetry(MusicPlatform platform, Song song) async {
     for (var attempt = 0; attempt <= maxRetriesPerPlatform; attempt++) {
       try {
-        return await platform.search(song.name, limit: searchLimit);
+        // 单次搜索也要有超时：平台卡住时不能把换源拖到十几秒。
+        return await platform
+            .search(song.name, limit: searchLimit)
+            .timeout(requestTimeout);
       } catch (error, stack) {
         _diag.recordError(
           'source_match.search',
