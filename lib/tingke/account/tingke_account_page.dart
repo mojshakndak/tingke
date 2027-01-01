@@ -135,8 +135,10 @@ class _TingkeAccountPageState extends ConsumerState<TingkeAccountPage> {
                 title: const Text(Tk.accountProfilePlatformsTitle),
                 subtitle: Text(
                   _loggedInCount(auth) > 0
-                      ? '${Tk.accountProfileLoggedInCount(_loggedInCount(auth))} · ${Tk.accountProfilePlatformsHint}'
+                      ? '${Tk.accountProfileLoggedInCount(_loggedInCount(auth))} · ${Tk.accountProfilePlatformsTapHint}'
                       : Tk.accountProfilePlatformsHint,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
                 children: [

@@ -348,7 +348,8 @@ class Tk {
   static const accountProfileClearAvatar = '恢复默认头像';
   static const accountProfileAvatarFailed = '头像设置失败';
   static const accountProfilePlatformsTitle = '平台账号';
-  static const accountProfilePlatformsHint = '网易云 / QQ音乐 / 酷狗（点击展开）';
+  static const accountProfilePlatformsHint = '网易云 / QQ音乐 / 酷狗 · 点击展开';
+  static const accountProfilePlatformsTapHint = '点击展开';
   static String accountProfileLoggedInCount(int count) => '已连接 $count 个平台';
   static const accountProfilePlatformsEmpty = '未连接任何平台';
 }
