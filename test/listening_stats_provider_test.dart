@@ -44,6 +44,11 @@ void main() {
         notifier.state.topSongs.single.listenDuration,
         const Duration(seconds: 75),
       );
+      expect(
+        notifier.state.topSongs.single.coverUrl,
+        'https://example.test/cover-song-1.jpg',
+        reason: '排行榜条目要带上专辑封面，列表才能正常显示封面',
+      );
     },
   );
 
@@ -520,6 +525,7 @@ Song _song(String id) => Song(
   platform: PlatformType.netease,
   name: '歌曲 $id',
   artists: const [Artist(id: 'artist', name: '歌手')],
+  coverUrl: 'https://example.test/cover-$id.jpg',
 );
 
 class _FakeLegacyStatsSource implements LegacyStatsSource {

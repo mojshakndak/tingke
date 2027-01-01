@@ -20,6 +20,9 @@ class ListeningStatsSongEntry {
   final Duration listenDuration;
   final DateTime lastListenedAt;
 
+  /// 专辑封面（来自本地歌曲元数据表）；老数据可能没有，为 null 时列表显示占位图。
+  final String? coverUrl;
+
   const ListeningStatsSongEntry({
     required this.songId,
     required this.platform,
@@ -28,6 +31,7 @@ class ListeningStatsSongEntry {
     required this.playCount,
     required this.listenDuration,
     required this.lastListenedAt,
+    this.coverUrl,
   });
 
   String get key => '${platform.name}_$songId';
@@ -38,6 +42,7 @@ class ListeningStatsSongEntry {
     int? playCount,
     Duration? listenDuration,
     DateTime? lastListenedAt,
+    String? coverUrl,
   }) {
     return ListeningStatsSongEntry(
       songId: songId,
@@ -47,6 +52,7 @@ class ListeningStatsSongEntry {
       playCount: playCount ?? this.playCount,
       listenDuration: listenDuration ?? this.listenDuration,
       lastListenedAt: lastListenedAt ?? this.lastListenedAt,
+      coverUrl: coverUrl ?? this.coverUrl,
     );
   }
 
@@ -59,6 +65,7 @@ class ListeningStatsSongEntry {
       'playCount': playCount,
       'listenDurationMs': listenDuration.inMilliseconds,
       'lastListenedAt': lastListenedAt.toIso8601String(),
+      if (coverUrl != null && coverUrl!.isNotEmpty) 'coverUrl': coverUrl,
     };
   }
 
@@ -81,6 +88,7 @@ class ListeningStatsSongEntry {
       lastListenedAt:
           DateTime.tryParse(value['lastListenedAt']?.toString() ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
+      coverUrl: value['coverUrl']?.toString(),
     );
   }
 
@@ -94,7 +102,8 @@ class ListeningStatsSongEntry {
             artistNames == other.artistNames &&
             playCount == other.playCount &&
             listenDuration == other.listenDuration &&
-            lastListenedAt == other.lastListenedAt;
+            lastListenedAt == other.lastListenedAt &&
+            coverUrl == other.coverUrl;
   }
 
   @override
@@ -106,6 +115,7 @@ class ListeningStatsSongEntry {
     playCount,
     listenDuration,
     lastListenedAt,
+    coverUrl,
   );
 }
 

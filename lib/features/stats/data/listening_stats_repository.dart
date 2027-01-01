@@ -266,6 +266,7 @@ class DriftListeningStatsRepository implements ListeningStatsRepository {
       lastListenedAt: DateTime.fromMillisecondsSinceEpoch(
         aggregate.lastPlayedAt,
       ),
+      coverUrl: song?.coverUrl ?? song?.album?.coverUrl,
     );
   }
 
@@ -550,6 +551,7 @@ class _MemoryAccumulator {
     playCount: playCount,
     listenDuration: Duration(milliseconds: listenMs),
     lastListenedAt: DateTime.fromMillisecondsSinceEpoch(lastPlayedAt),
+    coverUrl: song.coverUrl ?? song.album?.coverUrl,
   );
 }
 

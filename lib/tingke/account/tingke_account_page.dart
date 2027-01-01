@@ -1300,6 +1300,9 @@ class _RankingTab extends ConsumerWidget {
                   : entry.artistNames,
             ),
           ],
+          // 排行榜条目以前没带封面，列表只能显示占位图标；现在从听歌统计里
+          // 带上本地歌曲元数据保存的专辑封面。
+          coverUrl: entry.coverUrl,
         ),
     ];
     return Column(
