@@ -2449,6 +2449,58 @@ void main() {
         PlatformType.qq,
       ], reason: '换源来的直链放不出来 → 必须当次失效该平台缓存（F3）');
     });
+
+    test('换源成功全程不发布错误提示（静默切换）', () async {
+      final audio = _FakeAudioController();
+      final platform = _ErroringUrlPlatform(failingIds: const {'quiet-1'});
+      final notifier = PlayerNotifier(
+        audioController: audio,
+        platformResolver: (_) => platform,
+        audioControllerFactory: () => _FakeAudioController(),
+        crossSourceResolver: (song, quality) async => const CrossSourceResult(
+          url: 'https://example.test/quiet-alt.mp3',
+          platform: PlatformType.qq,
+        ),
+        stuckWatchdogInterval: Duration.zero,
+        keepAliveController: const NoopPlaybackKeepAliveController(),
+      );
+      addTearDown(notifier.dispose);
+      final publishedErrors = <String>[];
+      notifier.addListener((state) {
+        final error = state.error;
+        if (error != null && error.isNotEmpty) publishedErrors.add(error);
+      });
+
+      await notifier.playSong(_song('quiet-1'));
+      await pumpEventQueue();
+
+      expect(
+        publishedErrors,
+        isEmpty,
+        reason: '当前源不可用时应静默换源，不能先弹一次「该歌曲在 X 不可用」',
+      );
+      expect(notifier.state.error, isNull);
+      expect(notifier.state.sourcePlatform, PlatformType.qq);
+      expect(audio.lastUrl, 'https://example.test/quiet-alt.mp3');
+    });
+
+    test('所有音源都不可用时才提示「所有音源均不可用」', () async {
+      final notifier = PlayerNotifier(
+        audioController: _FakeAudioController(),
+        platformResolver: (_) =>
+            _ErroringUrlPlatform(failingIds: const {'all-fail'}),
+        audioControllerFactory: () => _FakeAudioController(),
+        crossSourceResolver: (song, quality) async => null,
+        stuckWatchdogInterval: Duration.zero,
+        keepAliveController: const NoopPlaybackKeepAliveController(),
+      );
+      addTearDown(notifier.dispose);
+
+      await notifier.playSong(_song('all-fail'));
+      await pumpEventQueue();
+
+      expect(notifier.state.error, '所有音源均不可用');
+    });
   });
 
   // Wave 0-A (P-1)：位置每秒 tick 一次，以前每次都重扫 likesProvider.songs

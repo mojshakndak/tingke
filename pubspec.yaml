@@ -1,7 +1,7 @@
 name: tingke
 description: "Tingke: a personal Android music app and focus timer"
 publish_to: 'none'
-version: 1.15.0+55
+version: 1.15.0+56
 
 environment:
   # 3.13.0 与 Flutter 3.47.5 自带的 Dart 3.13.4 对齐。

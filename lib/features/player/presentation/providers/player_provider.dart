@@ -1388,11 +1388,14 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         debugPrint('Playback error: $e');
         debugPrint('Playback stack: $s');
         _cancelTransitionWatchdog();
+        // 这里**不写** error：接下来失败链会先尝试降档、再跨源换源；如果换源成功
+        // 就是静默切换，提前写 error 会让迷你播放器立刻弹「该歌曲在 X 不可用」，
+        // 用户看到报错后歌又播起来了。错误统一由失败链末尾（全失败时）写一次。
         _setState(
           state.copyWith(
             isPlaying: false,
             isTransitioning: false,
-            error: () => _userFacingError(e),
+            error: () => null,
           ),
         );
         DiagnosticsService.instance.recordError(
@@ -1447,18 +1450,26 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         !failure.usedLocalFile &&
         failure.song.platform != PlatformType.local &&
         failure.platform != null;
+    var attemptedCrossSource = false;
     if (canTryOtherSources) {
       if (await _retryPlaybackWithLowerQuality(failure)) {
         _failureChainSkips = 0;
         return;
       }
-      if (await _retryPlaybackWithCrossSource(failure)) {
-        _failureChainSkips = 0;
-        return;
+      if (_crossSourceResolver != null) {
+        attemptedCrossSource = true;
+        if (await _retryPlaybackWithCrossSource(failure)) {
+          _failureChainSkips = 0;
+          return;
+        }
       }
     }
 
-    await _giveUpOnFailedPlayback(failure, notice);
+    await _giveUpOnFailedPlayback(
+      failure,
+      notice,
+      attemptedCrossSource: attemptedCrossSource,
+    );
   }
 
   /// ① 降一档音质：从这次用的档位往下逐级试，任一级取到流就重新起播。
@@ -1657,11 +1668,23 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
   }
 
   /// ③ 全失败：能跳就跳下一首，队列里没有下一首时只提示、不跳。
+  ///
+  /// [attemptedCrossSource] 为真表示已经试过其它音源：此时若失败原因是
+  /// 「不可用 / 需会员 / 未知」，说明所有音源都放不出来，统一提示
+  /// 「所有音源均不可用」，而不是只报当前平台的错误。
   Future<void> _giveUpOnFailedPlayback(
     _PlaybackFailure failure,
-    String notice,
-  ) async {
+    String notice, {
+    bool attemptedCrossSource = false,
+  }) async {
     if (!mounted || failure.requestId != _playRequestId) return;
+    final kind = _classifyPlaybackFailure(failure.error);
+    final allSourcesUnavailable =
+        attemptedCrossSource &&
+        (kind == PlaybackFailureKind.unavailable ||
+            kind == PlaybackFailureKind.vipRequired ||
+            kind == PlaybackFailureKind.unknown);
+    final effectiveNotice = allSourcesUnavailable ? '所有音源均不可用' : notice;
     final canSkip = _canSkipAfterPlaybackFailure();
     DiagnosticsService.instance.record(
       'player',
@@ -1672,6 +1695,8 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         'quality': failure.quality.name,
         'can_skip': canSkip,
         'skips': _failureChainSkips,
+        'attempted_cross_source': attemptedCrossSource,
+        'all_sources_unavailable': allSourcesUnavailable,
       },
     );
     if (canSkip) {
@@ -1694,7 +1719,7 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       state.copyWith(
         isPlaying: canSkip ? state.isPlaying : false,
         isTransitioning: false,
-        error: () => canSkip ? '$notice，已跳到下一首' : notice,
+        error: () => canSkip ? '$effectiveNotice，已跳到下一首' : effectiveNotice,
       ),
     );
   }
@@ -1779,7 +1804,9 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
     if (song == null) return;
     final resumePosition = state.position;
     final quality = state.currentQuality;
-    return _mutex.run(() async {
+    // 与 playSong 相同：失败链必须在锁外跑（链尾可能 skipToNext 再进 _mutex），
+    // 恢复播放失败也走「降档 → 静默跨源换源 → 全失败才提示」的同一条链。
+    final failure = await _mutex.run<_PlaybackFailure?>(() async {
       // 同 playSong：质量纪元只在锁内推进，避免把飞行中的换音质请求推走。
       _qualityRequestId++;
       final requestId = ++_playRequestId;
@@ -1787,21 +1814,24 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
       final platform = song.platform == PlatformType.local
           ? null
           : _platformResolver(song.platform);
+      var usedLocalFile = false;
       try {
         final fadeGeneration = _cancelActiveFades();
         _setState(state.copyWith(isTransitioning: true, error: () => null));
         _resetPlaybackHealthWindow(resetRecoveryAttempts: true);
         final offlineUrl = await _offlinePlaybackUrl(song);
-        if (requestId != _playRequestId) return;
+        if (requestId != _playRequestId) return null;
         final sharedUrl = offlineUrl == null
             ? await _sharedPlaybackUrl(song)
             : null;
-        if (requestId != _playRequestId) return;
+        if (requestId != _playRequestId) return null;
         final String url;
         if (offlineUrl != null) {
           url = offlineUrl;
+          usedLocalFile = true;
         } else if (sharedUrl != null) {
           url = sharedUrl;
+          usedLocalFile = true;
         } else if (song.platform == PlatformType.local) {
           url = _localSongPlaybackUrl(song.id);
         } else {
@@ -1817,18 +1847,18 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
             },
           );
         }
-        if (requestId != _playRequestId) return;
+        if (requestId != _playRequestId) return null;
 
         await _safeStop();
-        if (requestId != _playRequestId) return;
+        if (requestId != _playRequestId) return null;
 
         await _setUrlWithRecovery(url, 'restorePlaybackMemory');
-        if (requestId != _playRequestId) return;
+        if (requestId != _playRequestId) return null;
 
         if (resumePosition > Duration.zero) {
           await _safeSeek(resumePosition);
         }
-        if (requestId != _playRequestId) return;
+        if (requestId != _playRequestId) return null;
 
         _restoredSourceNeedsLoad = false;
         _safePlay(requestId: requestId);
@@ -1845,28 +1875,41 @@ class PlayerNotifier extends StateNotifier<PlayerState> {
         _resetPlaybackHealthWindow(applyGrace: true);
         _schedulePlaybackMemorySave();
         _cancelTransitionWatchdog();
+        return null;
       } catch (e, s) {
-        if (requestId != _playRequestId) return;
+        if (requestId != _playRequestId) return null;
         _cancelTransitionWatchdog();
         // 失败路径也必须清掉这个标志：它只在成功路径被写 false 时，恢复失败会让
         // 之后每次 togglePlay 都重新进入这条必然失败的路径，同时把
         // `_canCheckPlaybackHealth` 的 `!_restoredSourceNeedsLoad` 门禁永久关死。
         _restoredSourceNeedsLoad = false;
-        _setState(
-          state.copyWith(
-            isPlaying: false,
-            isTransitioning: false,
-            error: () => _userFacingError(e),
-          ),
-        );
         DiagnosticsService.instance.recordError(
           'player.restorePlaybackMemory',
           e,
           s,
           data: {'song_id': song.id, 'platform': song.platform.name},
         );
+        // 不直接写 error：交给失败链静默换源，全失败时再统一提示。
+        _setState(
+          state.copyWith(
+            isPlaying: false,
+            isTransitioning: false,
+            error: () => null,
+          ),
+        );
+        return _PlaybackFailure(
+          song: song,
+          platform: platform,
+          quality: quality,
+          error: e,
+          requestId: requestId,
+          usedLocalFile: usedLocalFile,
+        );
       }
     }, label: 'restorePlaybackMemory');
+    if (failure != null) {
+      await _runPlaybackFailureChain(failure);
+    }
   }
 
   Future<void> togglePlay() async {
