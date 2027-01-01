@@ -340,6 +340,7 @@ class Tk {
 
   // 发现页歌单推荐
   static const discoverRecommendedPlaylistsTitle = '推荐歌单';
+  static const searchPlaylistsTitle = '相关歌单';
   static const discoverScenePlaylistsTitle = '场景歌单';
   static String discoverPlaylistFromSource(String source) => '来自 $source';
 

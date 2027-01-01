@@ -33,7 +33,14 @@ class _PlaylistPlatform extends MusicPlatform {
     int limit = 30,
   }) async {
     searchCalls.add((keyword, page));
-    return const <Song>[];
+    return const [
+      Song(
+        id: 'hit-1',
+        platform: PlatformType.kugou,
+        name: '搜索结果歌曲',
+        artists: [Artist(id: 'ar', name: '歌手甲')],
+      ),
+    ];
   }
 
   @override
@@ -158,6 +165,47 @@ void main() {
     // 与账号页歌单同一套弹层：播放全部/随机播放 + 歌曲列表。
     expect(find.text(Tk.playAll), findsOneWidget);
     expect(find.text(Tk.shufflePlay), findsOneWidget);
+    expect(find.text('歌单第一首'), findsOneWidget);
+    expect(find.text('歌单第二首'), findsOneWidget);
+  });
+
+  testWidgets('搜索结果同时展示相关歌单，点击打开歌单歌曲', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith((ref) => _TestAuth()),
+          likesProvider.overrideWith((ref) => _TestLikes(db)),
+          tingkeRecommendationsProvider.overrideWith(
+            (ref) => TingkeRecommendations(
+              search: (_, {required page, required limit}) async => [
+                _song('rec-1', '推荐歌曲一'),
+              ],
+              readTaste: () => const TingkeRecommendationTaste(),
+            ),
+          ),
+        ],
+        child: const MaterialApp(
+          locale: Locale('zh'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Scaffold(body: TingkeDiscoverPage()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('tingke-search-field')), '热门');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+
+    expect(find.text(Tk.searchPlaylistsTitle), findsOneWidget);
+    expect(find.text('精选华语歌单'), findsOneWidget);
+    expect(find.text('搜索结果歌曲'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('playlist-rec-kugou-pl-1')));
+    await tester.pumpAndSettle();
     expect(find.text('歌单第一首'), findsOneWidget);
     expect(find.text('歌单第二首'), findsOneWidget);
   });

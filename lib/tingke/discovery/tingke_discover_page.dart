@@ -520,6 +520,18 @@ class _SearchResults extends ConsumerWidget {
                   style: theme.textTheme.titleMedium,
                 ),
                 const SizedBox(height: 12),
+                if (state.playlists.isNotEmpty) ...[
+                  _PlaylistRecommendationStrip(
+                    listKey: ValueKey('tingke-search-playlists-${state.query}'),
+                    title: Tk.searchPlaylistsTitle,
+                    playlists: state.playlists,
+                    sourceLabel: null,
+                    showPlatformInSubtitle: true,
+                    onTap: (playlist) =>
+                        unawaited(_openPlaylistSheet(context, ref, playlist)),
+                  ),
+                  const SizedBox(height: 16),
+                ],
               ],
             ),
           ),
@@ -812,6 +824,7 @@ class _PlaylistRecommendationStrip extends StatelessWidget {
     required this.playlists,
     required this.sourceLabel,
     required this.onTap,
+    this.showPlatformInSubtitle = false,
   });
 
   final Key listKey;
@@ -819,6 +832,9 @@ class _PlaylistRecommendationStrip extends StatelessWidget {
   final List<Playlist> playlists;
   final String? sourceLabel;
   final void Function(Playlist playlist) onTap;
+
+  /// 搜索结果来自多个平台时，在每张歌单下面标出来源平台。
+  final bool showPlatformInSubtitle;
 
   @override
   Widget build(BuildContext context) {
@@ -870,9 +886,11 @@ class _PlaylistRecommendationStrip extends StatelessWidget {
             itemBuilder: (context, index) {
               final playlist = playlists[index];
               final creator = playlist.creatorName?.trim() ?? '';
-              final subtitle = creator.isEmpty
-                  ? Tk.playlistSongCount(playlist.songCount)
-                  : '$creator · ${Tk.playlistSongCount(playlist.songCount)}';
+              final subtitle = [
+                if (showPlatformInSubtitle) playlist.platform.displayName,
+                if (creator.isNotEmpty) creator,
+                Tk.playlistSongCount(playlist.songCount),
+              ].join(' · ');
               return Padding(
                 padding: const EdgeInsets.only(right: 12),
                 child: InkWell(

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/api_exception.dart';
 import '../../../../core/network/platform_http.dart';
 import '../../../../models/platform_type.dart';
+import '../../../../models/playlist.dart';
 import '../../../../models/song.dart';
 import '../../../../platform/base/music_platform.dart';
 import '../../../../platform/base/platform_registry.dart';
@@ -71,6 +72,9 @@ class AggregatedSearchState {
   /// Merged results, deduped across platforms.
   final List<MergedSong> songs;
 
+  /// 搜索到的歌单（按搜索源顺序聚合，来自支持歌单搜索的平台）。
+  final List<Playlist> playlists;
+
   /// Platform variants chosen by the user per [Song.dedupeKey].
   final Map<String, Song> chosenSourceByKey;
 
@@ -90,6 +94,7 @@ class AggregatedSearchState {
     this.pageByPlatform = const {},
     this.hasMoreByPlatform = const {},
     this.songs = const [],
+    this.playlists = const [],
     this.chosenSourceByKey = const {},
     this.isLoading = false,
     this.isLoadingMore = false,
@@ -103,6 +108,7 @@ class AggregatedSearchState {
     Map<PlatformType, int>? pageByPlatform,
     Map<PlatformType, bool>? hasMoreByPlatform,
     List<MergedSong>? songs,
+    List<Playlist>? playlists,
     Map<String, Song>? chosenSourceByKey,
     bool? isLoading,
     bool? isLoadingMore,
@@ -115,6 +121,7 @@ class AggregatedSearchState {
       pageByPlatform: pageByPlatform ?? this.pageByPlatform,
       hasMoreByPlatform: hasMoreByPlatform ?? this.hasMoreByPlatform,
       songs: songs ?? this.songs,
+      playlists: playlists ?? this.playlists,
       chosenSourceByKey: chosenSourceByKey ?? this.chosenSourceByKey,
       isLoading: isLoading ?? this.isLoading,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
@@ -147,6 +154,10 @@ class AggregatedSearchNotifier extends StateNotifier<AggregatedSearchState> {
   final Duration operationTimeout;
   final int _pageSize;
 
+  /// 每次搜索从每个平台取多少张歌单、最多展示多少张。
+  final int _playlistPageSize;
+  final int _maxPlaylists;
+
   /// Platforms already resolved for the current query (resolved once per
   /// search, so a resolver side effect cannot run per request).
   List<MusicPlatform> _implementations = const [];
@@ -161,6 +172,8 @@ class AggregatedSearchNotifier extends StateNotifier<AggregatedSearchState> {
     List<PlatformType> Function()? searchOrder,
     this.operationTimeout = const Duration(seconds: 12),
     this._pageSize = 30,
+    this._playlistPageSize = 10,
+    this._maxPlaylists = 18,
   }) : _supportedTypes = (() =>
            supportedTypes ?? PlatformRegistry.supportedTypes),
        _platformResolver = platformResolver ?? PlatformRegistry.get,
@@ -186,9 +199,12 @@ class AggregatedSearchNotifier extends StateNotifier<AggregatedSearchState> {
     _implementations = _musicServices();
     state = AggregatedSearchState(query: trimmed, isLoading: true);
 
+    // 歌曲与歌单并行搜索：歌单失败/超时只隐藏歌单区，不影响歌曲结果。
+    final playlistFuture = _searchPlaylists(trimmed);
     final results = await Future.wait(
       _implementations.map((impl) => _searchPage(impl, trimmed, 1)),
     );
+    final playlists = await playlistFuture;
     // A newer query (or `clear()`) owns the state now: dropping this response is
     // the point of the guard.
     if (!mounted || generation != _searchGeneration) return;
@@ -216,15 +232,49 @@ class AggregatedSearchNotifier extends StateNotifier<AggregatedSearchState> {
     );
     state = state.copyWith(
       songs: merged,
+      playlists: playlists,
       errorsByPlatform: errors,
       pageByPlatform: pages,
       hasMoreByPlatform: hasMore,
       isLoading: false,
       networkFailed: networkFailed,
-      error: () => merged.isEmpty && errors.isNotEmpty
+      error: () => merged.isEmpty && playlists.isEmpty && errors.isNotEmpty
           ? (networkFailed ? '网络连接失败，请检查网络后重试' : '搜索失败')
           : null,
     );
+  }
+
+  /// 各平台歌单搜索并行发出，按搜索源顺序合并去重（同名同 id 只留一张），
+  /// 失败或超时的平台静默跳过。
+  Future<List<Playlist>> _searchPlaylists(String query) async {
+    if (_implementations.isEmpty) return const <Playlist>[];
+    final pages = await Future.wait([
+      for (final impl in _implementations) _playlistPage(impl, query),
+    ]);
+    final merged = <Playlist>[];
+    final seen = <String>{};
+    for (var i = 0; i < _implementations.length; i++) {
+      for (final playlist in pages[i]) {
+        if (merged.length >= _maxPlaylists) return merged;
+        if (playlist.id.trim().isEmpty || playlist.name.trim().isEmpty) {
+          continue;
+        }
+        final key = '${playlist.platform.name}:${playlist.id}';
+        if (!seen.add(key)) continue;
+        merged.add(playlist);
+      }
+    }
+    return merged;
+  }
+
+  Future<List<Playlist>> _playlistPage(MusicPlatform impl, String query) async {
+    try {
+      return await impl
+          .searchPlaylists(query, page: 1, limit: _playlistPageSize)
+          .timeout(operationTimeout);
+    } catch (_) {
+      return const <Playlist>[];
+    }
   }
 
   /// Appends the next page of every platform that still has more.
@@ -313,7 +363,9 @@ class AggregatedSearchNotifier extends StateNotifier<AggregatedSearchState> {
       return index < 0 ? order.length : index;
     }
 
-    final types = _supportedTypes().where((type) => type.isMusicService).toList();
+    final types = _supportedTypes()
+        .where((type) => type.isMusicService)
+        .toList();
     final indexed = types.asMap().entries.toList()
       ..sort((a, b) {
         final diff = rank(a.value).compareTo(rank(b.value));
