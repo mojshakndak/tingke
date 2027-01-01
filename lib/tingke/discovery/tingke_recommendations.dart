@@ -16,7 +16,8 @@ import 'package:tingke/platform/base/platform_registry.dart';
 import 'tingke_scenes.dart';
 
 const _batchSize = 12;
-const _recentLimit = 60;
+// 记住最近约 20 批（每批 12 首）的歌，确保换一批时不会很快转回同一批。
+const _recentLimit = 240;
 const _perQueryLimit = 16;
 
 enum RecommendationFeedback { updated, unavailable, keptPrevious, noNewSongs }
@@ -138,6 +139,7 @@ class TingkeRecommendations extends StateNotifier<TingkeRecommendationState> {
     await (_restoring ??= _restore());
     if (!mounted) return;
 
+    // round 必须在恢复缓存之后再取：否则先点刷新、后恢复时会把旧轮次算错。
     final round = _round++;
     var taste = const TingkeRecommendationTaste();
     try {
@@ -174,12 +176,15 @@ class TingkeRecommendations extends StateNotifier<TingkeRecommendationState> {
     if (!mounted) return;
 
     final known = <String>{
-      for (final song in taste.likes.take(60)) _key(song.id),
+      for (final song in taste.likes.take(60)) ...{
+        _key(song.id),
+        _recentKey(song),
+      },
       for (final play in taste.plays.take(60)) _key(play.songId),
     };
-    final alreadySeen = {
+    final alreadySeen = <String>{
       ..._recent,
-      ...state.songs.map((song) => _key(song.id)),
+      for (final song in state.songs) ...{_key(song.id), _recentKey(song)},
     };
     final unique = <String>{};
     final matching = <String>{};
@@ -194,18 +199,48 @@ class TingkeRecommendations extends StateNotifier<TingkeRecommendationState> {
         final song = pool[offset];
         hasCandidates = true;
         final key = _key(song.id);
+        final recentKey = _recentKey(song);
         if (alreadySeen.contains(key) ||
+            alreadySeen.contains(recentKey) ||
             !unique.add(key) ||
             !matching.add(song.dedupeKey)) {
           continue;
         }
-        (known.contains(key) ? familiar : fresh).add(song);
+        (known.contains(key) || known.contains(recentKey) ? familiar : fresh)
+            .add(song);
       }
     }
-    final songs = List<Song>.unmodifiable([
+    var songs = List<Song>.unmodifiable([
       ...fresh.take(_batchSize),
       ...familiar.take(math.max(0, _batchSize - fresh.length)),
     ]);
+    if (songs.isEmpty && hasCandidates) {
+      // 候选几乎都被历史覆盖时退一步：只排除“上一批”，从更早的歌里再凑一批。
+      // 这样换一批后看到的仍然是另一批歌，而不是把上一批原样留在页面上。
+      final previousKeys = <String>{
+        for (final song in state.songs) ...{_key(song.id), _recentKey(song)},
+      };
+      final relaxed = <Song>[];
+      final relaxedUnique = <String>{};
+      final relaxedMatching = <String>{};
+      for (var offset = 0; offset < _perQueryLimit; offset++) {
+        for (final pool in pools) {
+          if (offset >= pool.length) continue;
+          final song = pool[offset];
+          final key = _key(song.id);
+          if (previousKeys.contains(key) ||
+              previousKeys.contains(_recentKey(song)) ||
+              !relaxedUnique.add(key) ||
+              !relaxedMatching.add(song.dedupeKey)) {
+            continue;
+          }
+          relaxed.add(song);
+        }
+      }
+      if (relaxed.isNotEmpty) {
+        songs = List<Song>.unmodifiable(relaxed.take(_batchSize));
+      }
+    }
     if (songs.isEmpty) {
       state = TingkeRecommendationState(
         songs: state.songs,
@@ -219,7 +254,8 @@ class TingkeRecommendations extends StateNotifier<TingkeRecommendationState> {
       return;
     }
     _recent = <String>{
-      ...songs.map((song) => _key(song.id)),
+      // 用 dedupeKey 记录：同一首歌换平台/换版本再出现也算重复，直接过滤。
+      ...songs.map(_recentKey),
       ..._recent,
     }.take(_recentLimit).toList(growable: false);
     final saved = RecommendationCacheEntry(
@@ -271,6 +307,8 @@ class TingkeRecommendations extends StateNotifier<TingkeRecommendationState> {
 }
 
 String _key(String id) => id.trim().toLowerCase();
+
+String _recentKey(Song song) => 'd:${song.dedupeKey}';
 
 class RecommendationCacheEntry {
   const RecommendationCacheEntry({
@@ -433,20 +471,15 @@ final tingkeRecommendationsProvider =
 
           final indexed = platforms.asMap().entries.toList()
             ..sort((a, b) {
-              final diff = rank(a.value.platformType).compareTo(
-                rank(b.value.platformType),
-              );
+              final diff = rank(a.value.platformType)
+                  .compareTo(rank(b.value.platformType));
               return diff != 0 ? diff : a.key.compareTo(b.key);
             });
           final orderedPlatforms = [for (final entry in indexed) entry.value];
           final results = await Future.wait(
             orderedPlatforms.map((platform) async {
               try {
-                return await platform.search(
-                  query,
-                  page: page,
-                  limit: limit,
-                );
+                return await platform.search(query, page: page, limit: limit);
               } catch (_) {
                 return const <Song>[];
               }

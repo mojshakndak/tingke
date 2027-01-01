@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +18,7 @@ import '../../../../platform/base/platform_registry.dart';
 import '../../../player/presentation/providers/player_provider.dart';
 import '../../../search/presentation/providers/aggregated_search_provider.dart';
 import '../../domain/listening_scene.dart';
+import '../../../../tingke/discovery/scene_pick_history.dart';
 
 /// 场景歌单最多展示多少首。
 const int sceneSongLimit = 50;
@@ -116,6 +118,9 @@ Future<SceneSongsResult> loadSceneSongs(
   ListeningScene scene, {
   List<PlatformType>? platforms,
   MusicPlatform Function(PlatformType)? platformResolver,
+  List<String> avoidKeys = const <String>[],
+  int page = 1,
+  math.Random? random,
 }) async {
   final order = platforms ?? PlatformType.musicServices;
   final resolve = platformResolver ?? PlatformRegistry.get;
@@ -140,7 +145,7 @@ Future<SceneSongsResult> loadSceneSongs(
     for (final keyword in scene.keywords) {
       try {
         final songs = await impl
-            .search(keyword, page: 1, limit: sceneSearchPageSize)
+            .search(keyword, page: page, limit: sceneSearchPageSize)
             .timeout(sceneSearchTimeout);
         succeeded++;
         collected.addAll(songs);
@@ -158,16 +163,48 @@ Future<SceneSongsResult> loadSceneSongs(
   // 复用聚合搜索的去重：`Song.dedupeKey` 的归一化（剥掉 (Live) / (feat. X)、
   // 只用主艺人、时长按 4 秒分桶）只有那一份实现，这里再写一遍必然漂移 ——
   // 而「同一首歌在三个平台算几首」是用户一眼能看出来的错。
-  final songs = mergeSearchSongs(collected)
+  final merged = mergeSearchSongs(collected)
       .map((merged) => merged.primary)
-      .take(sceneSongLimit)
-      .toList();
+      .toList(growable: false);
+  final songs = _pickSceneSongs(merged, avoidKeys: avoidKeys, random: random);
 
   return SceneSongsResult(
     songs: songs,
     loggedInPlatforms: loggedIn,
     errorsByPlatform: errors,
   );
+}
+
+/// 从候选池里挑出这一次场景要用的歌：
+///
+/// 1. 先排除 [avoidKeys]（该场景最近选过的歌），再把剩下的候选随机打乱后取前
+///    [sceneSongLimit] 首——所以同样的关键词每次点开都不是同一批；
+/// 2. 历史已经覆盖大部分候选时退一步：只排除“上一批”（[avoidKeys] 的前
+///    [sceneSongLimit] 个），既保证不会连续两次刷出同一批，又能凑够数量；
+/// 3. 候选池本来就很小（全部都是上一批）时才整体兜底，至少不会给空列表。
+List<Song> _pickSceneSongs(
+  List<Song> pool, {
+  required List<String> avoidKeys,
+  math.Random? random,
+}) {
+  if (pool.isEmpty) return const <Song>[];
+  final rng = random ?? math.Random();
+  final avoidAll = avoidKeys.toSet();
+  final avoidLastBatch = avoidKeys.take(sceneSongLimit).toSet();
+  String keyOf(Song song) => song.dedupeKey;
+
+  var candidates = pool
+      .where((song) => !avoidAll.contains(keyOf(song)))
+      .toList(growable: true);
+  if (candidates.length < sceneSongLimit) {
+    final relaxed = pool
+        .where((song) => !avoidLastBatch.contains(keyOf(song)))
+        .toList(growable: true);
+    if (relaxed.length > candidates.length) candidates = relaxed;
+  }
+  if (candidates.isEmpty) candidates = List<Song>.of(pool);
+  candidates.shuffle(rng);
+  return candidates.take(sceneSongLimit).toList(growable: false);
 }
 
 /// 场景歌单页：点 chip 之后看到的那一屏。
@@ -194,10 +231,33 @@ class _SceneSongsPageState extends ConsumerState<SceneSongsPage> {
     _future = _load();
   }
 
-  Future<SceneSongsResult> _load() {
+  Future<SceneSongsResult> _load() async {
     final loader = widget.loader;
     if (loader != null) return loader(widget.scene);
-    return loadSceneSongs(widget.scene);
+    // 与发现页场景芯片共用同一份“最近选过哪些歌”的本地历史。
+    const history = ScenePickHistory();
+    final snapshot = history.snapshot(widget.scene.id);
+    final page = sceneSearchPageFor(snapshot.picks);
+    var result = await loadSceneSongs(
+      widget.scene,
+      avoidKeys: snapshot.recentKeys,
+      page: page,
+    );
+    if (page > 1 && result.songs.length < 10) {
+      // 第 2/3 页候选太少（有些关键词翻页后没结果）：退回第一页再取。
+      result = await loadSceneSongs(
+        widget.scene,
+        avoidKeys: snapshot.recentKeys,
+        page: 1,
+      );
+    }
+    if (result.hasSongs) {
+      await history.record(
+        widget.scene.id,
+        result.songs.map((song) => song.dedupeKey),
+      );
+    }
+    return result;
   }
 
   void _reload() {

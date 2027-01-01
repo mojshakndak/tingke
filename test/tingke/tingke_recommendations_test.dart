@@ -86,6 +86,11 @@ void main() {
     final notifier = TingkeRecommendations(
       search: (_, {required page, required limit}) async {
         if (round == 3) throw StateError('offline');
+        // 第 2 轮只返回上一批（next-*）本身：没有任何“别的歌”可换，
+        // 应保留上一批并给出 noNewSongs，而不是清空列表。
+        if (round == 2) {
+          return [for (var i = 0; i < 4; i++) _song('next-$i')];
+        }
         return [
           for (var i = 0; i < 12; i++) _song('first-$i'),
           if (round != 0)
@@ -105,12 +110,14 @@ void main() {
     await notifier.refresh();
     expect(notifier.state.feedback, RecommendationFeedback.updated);
     expect(notifier.state.revision, before.revision + 1);
-    expect(notifier.state.songs.map((song) => song.id), [
+    // 候选池会随机打乱顺序，这里只要求内容与“去掉上一批后的新歌”一致。
+    expect(notifier.state.songs.map((song) => song.id).toSet(), {
       'next-0',
       'next-1',
       'next-2',
       'next-3',
-    ]);
+    });
+    expect(notifier.state.songs, hasLength(4));
 
     final after = notifier.state;
     round = 2;
@@ -177,4 +184,58 @@ void main() {
       expect(restored.state.songs.map((song) => song.id), ['new']);
     },
   );
+
+  test('历史覆盖足够长：6 批之后重新轮回到同一查询/页码也不会重复', () async {
+    // 只有一个偏好艺人：每轮都用同一个艺人词，页码按 1→2→3 轮换。
+    // 第 0 轮与第 6 轮都会查同一个词的第 1 页（返回同一批 16 首）。
+    // 旧版只记 60 首（5 批），第 0 轮的歌到第 6 轮已被遗忘会重复出现；
+    // 现在记 240 首（20 批），第 6 轮必须避开第 0 轮的全部歌曲。
+    final taste = TingkeRecommendationTaste(
+      likes: [_song('liked', artist: 'Solo')],
+    );
+    final notifier = TingkeRecommendations(
+      search: (query, {required page, required limit}) async => [
+        for (var i = 0; i < limit; i++)
+          _song('$query-p$page-$i', artist: query),
+      ],
+      readTaste: () => taste,
+    );
+    addTearDown(notifier.dispose);
+
+    await notifier.ensureLoaded();
+    final round0 = notifier.state.songs.map((song) => song.id).toSet();
+    expect(round0, contains('Solo-p1-0'));
+    for (var i = 0; i < 6; i++) {
+      await notifier.refresh();
+    }
+    final round6 = notifier.state.songs.map((song) => song.id).toSet();
+    expect(round6, isNotEmpty);
+    expect(round6.intersection(round0), isEmpty);
+  });
+
+  test('候选被历史覆盖时退一步只排除上一批，不会原样留在同一批', () async {
+    final notifier = TingkeRecommendations(
+      search: (_, {required page, required limit}) async => [
+        for (var i = 0; i < 12; i++) _song('a-$i'),
+        for (var i = 0; i < 12; i++) _song('b-$i'),
+      ],
+      readTaste: () => const TingkeRecommendationTaste(),
+    );
+    addTearDown(notifier.dispose);
+
+    await notifier.ensureLoaded();
+    final round0 = notifier.state.songs.map((song) => song.id).toSet();
+    expect(round0, hasLength(12));
+
+    await notifier.refresh();
+    final round1 = notifier.state.songs.map((song) => song.id).toSet();
+    expect(round1, isNotEmpty);
+    expect(round1.intersection(round0), isEmpty);
+
+    // 第 2 轮：a-* 与 b-* 都在历史里，但上一批（round1）之外的歌仍可换。
+    await notifier.refresh();
+    final round2 = notifier.state.songs.map((song) => song.id).toSet();
+    expect(round2, isNotEmpty);
+    expect(round2.intersection(round1), isEmpty);
+  });
 }
