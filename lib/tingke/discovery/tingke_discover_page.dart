@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -370,16 +369,6 @@ class _TingkeDiscoverPageState extends ConsumerState<TingkeDiscoverPage> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          Tk.sceneQueueSummary(
-                            math.min(sceneState.songs.length, 8),
-                            sceneState.songs.length,
-                          ),
-                          style: textTheme.bodySmall?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
                         const SizedBox(height: 6),
                         for (
                           var i = 0;
@@ -424,7 +413,6 @@ class _TingkeDiscoverPageState extends ConsumerState<TingkeDiscoverPage> {
                           ),
                           title: Tk.discoverScenePlaylistsTitle,
                           playlists: sceneState.playlists,
-                          sourceLabel: sceneState.playlistSource?.displayName,
                           onTap: (playlist) => unawaited(
                             _openPlaylistSheet(context, ref, playlist),
                           ),
@@ -525,7 +513,6 @@ class _SearchResults extends ConsumerWidget {
                     listKey: ValueKey('tingke-search-playlists-${state.query}'),
                     title: Tk.searchPlaylistsTitle,
                     playlists: state.playlists,
-                    sourceLabel: null,
                     showPlatformInSubtitle: true,
                     onTap: (playlist) =>
                         unawaited(_openPlaylistSheet(context, ref, playlist)),
@@ -687,7 +674,8 @@ class _RecommendationCard extends ConsumerWidget {
     final message = state.isLoading
         ? RecommendationStrings.loading
         : switch (state.feedback) {
-            RecommendationFeedback.updated => RecommendationStrings.updated,
+            // 换一批成功后不再显示「已换一批」之类的冗余提示，列表本身已经变了。
+            RecommendationFeedback.updated => null,
             RecommendationFeedback.unavailable =>
               RecommendationStrings.unavailable,
             RecommendationFeedback.keptPrevious =>
@@ -788,7 +776,6 @@ class _RecommendationCard extends ConsumerWidget {
                 ),
                 title: Tk.discoverRecommendedPlaylistsTitle,
                 playlists: playlists.playlists,
-                sourceLabel: playlists.source?.displayName,
                 onTap: (playlist) =>
                     unawaited(_openPlaylistSheet(context, ref, playlist)),
               ),
@@ -822,7 +809,6 @@ class _PlaylistRecommendationStrip extends StatelessWidget {
     required this.listKey,
     required this.title,
     required this.playlists,
-    required this.sourceLabel,
     required this.onTap,
     this.showPlatformInSubtitle = false,
   });
@@ -830,7 +816,6 @@ class _PlaylistRecommendationStrip extends StatelessWidget {
   final Key listKey;
   final String title;
   final List<Playlist> playlists;
-  final String? sourceLabel;
   final void Function(Playlist playlist) onTap;
 
   /// 搜索结果来自多个平台时，在每张歌单下面标出来源平台。
@@ -842,7 +827,6 @@ class _PlaylistRecommendationStrip extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final titleColor = dark ? Colors.white : const Color(0xFF10201E);
-    final source = sourceLabel?.trim() ?? '';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -857,19 +841,6 @@ class _PlaylistRecommendationStrip extends StatelessWidget {
                 color: titleColor,
               ),
             ),
-            if (source.isNotEmpty) ...[
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  Tk.discoverPlaylistFromSource(source),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
           ],
         ),
         const SizedBox(height: 10),

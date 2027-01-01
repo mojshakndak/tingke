@@ -49,8 +49,7 @@ class _TingkeTogetherPageState extends ConsumerState<TingkeTogetherPage> {
           ref.read(togetherControllerProvider.notifier).refreshTogetherCache(),
         );
       }
-      if (next.nickname.isNotEmpty &&
-          _nicknameController.text.trim().isEmpty) {
+      if (next.nickname.isNotEmpty && _nicknameController.text.trim().isEmpty) {
         _nicknameController.text = next.nickname;
       }
     });
@@ -178,23 +177,14 @@ class _TingkeTogetherPageState extends ConsumerState<TingkeTogetherPage> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(togetherControllerProvider);
-    final cs = Theme.of(context).colorScheme;
     return ListView(
       key: const Key('together-page'),
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
       children: [
         Text(
           Tk.togetherTitle,
-          style: Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          Tk.togetherIntro,
-          style: Theme.of(
-            context,
-          ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          style: Theme.of(context).textTheme.headlineSmall
+              ?.copyWith(fontWeight: FontWeight.w700),
         ),
         if (state.error != null) ...[
           const SizedBox(height: 12),
@@ -320,7 +310,6 @@ class _LobbyView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     final busy = state.busy;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -344,13 +333,6 @@ class _LobbyView extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  Tk.togetherSameNetworkHint,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 10),
                 FilledButton.icon(
                   key: const Key('together-create'),
                   onPressed: busy ? null : onCreate,
@@ -379,9 +361,7 @@ class _LobbyView extends StatelessWidget {
                   controller: codeController,
                   keyboardType: TextInputType.number,
                   maxLength: 4,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                  ],
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   decoration: const InputDecoration(
                     labelText: Tk.togetherCodeLabel,
                     hintText: Tk.togetherCodeHint,
@@ -416,13 +396,6 @@ class _LobbyView extends StatelessWidget {
                   icon: const Icon(Icons.login_rounded),
                   label: const Text(Tk.togetherJoin),
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  Tk.togetherJoinHint,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
               ],
             ),
           ),
@@ -449,7 +422,6 @@ class _RoomView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -474,16 +446,6 @@ class _RoomView extends StatelessWidget {
           icon: const Icon(Icons.logout_rounded),
           label: const Text(Tk.togetherLeave),
         ),
-        if (state.isHost) ...[
-          const SizedBox(height: 8),
-          Text(
-            Tk.togetherBothCanControl,
-            textAlign: TextAlign.center,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-          ),
-        ],
       ],
     );
   }
@@ -537,9 +499,7 @@ class _RoomHeaderCard extends StatelessWidget {
                 ),
                 Chip(
                   label: Text(
-                    state.isHost
-                        ? Tk.togetherRoleHost
-                        : Tk.togetherRoleGuest,
+                    state.isHost ? Tk.togetherRoleHost : Tk.togetherRoleGuest,
                     style: const TextStyle(fontSize: 12),
                   ),
                   visualDensity: VisualDensity.compact,
@@ -553,14 +513,6 @@ class _RoomHeaderCard extends StatelessWidget {
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: cs.onSurface,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              Tk.togetherSameNetworkHint,
-              style: TextStyle(
-                fontSize: 12,
-                color: cs.onSurface.withValues(alpha: 0.78),
               ),
             ),
             if (state.isHost && state.manualAddress != null) ...[
@@ -657,10 +609,7 @@ class _TransferCard extends StatelessWidget {
             if (waiting)
               LinearProgressIndicator(color: cs.onSurface)
             else if (progress != null)
-              LinearProgressIndicator(
-                value: progress,
-                color: cs.onSurface,
-              )
+              LinearProgressIndicator(value: progress, color: cs.onSurface)
             else
               LinearProgressIndicator(color: cs.onSurface),
             if (!waiting && transfer.totalBytes != null) ...[
@@ -714,14 +663,16 @@ class _NowPlayingCard extends StatelessWidget {
               children: [
                 Icon(Icons.music_note_rounded, size: 18, color: cs.primary),
                 const SizedBox(width: 6),
-                Text(Tk.togetherNowPlaying, style: Theme.of(context).textTheme.titleSmall),
+                Text(
+                  Tk.togetherNowPlaying,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
                 const Spacer(),
                 if (song != null)
                   Text(
                     '${_formatDuration(positionMs)} / ${_formatDuration(song.durationMs)}',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: cs.onSurfaceVariant,
-                    ),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: cs.onSurfaceVariant),
                   ),
               ],
             ),
@@ -729,27 +680,24 @@ class _NowPlayingCard extends StatelessWidget {
             if (song == null)
               Text(
                 Tk.togetherNothingPlaying,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: cs.onSurfaceVariant),
               )
             else ...[
               Text(
                 song.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
               ),
               if (song.artist.isNotEmpty)
                 Text(
                   song.artist,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: cs.onSurfaceVariant,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: cs.onSurfaceVariant),
                 ),
               const SizedBox(height: 6),
               Row(
@@ -764,14 +712,11 @@ class _NowPlayingCard extends StatelessWidget {
                   const SizedBox(width: 4),
                   Expanded(
                     child: Text(
-                      playback.actor == null || playback.actor!.isEmpty
-                          ? Tk.togetherBothCanControl
-                          : '${playback.actor} · ${Tk.togetherBothCanControl}',
+                      playback.actor ?? '',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: cs.onSurfaceVariant),
                     ),
                   ),
                   TextButton(
@@ -812,7 +757,10 @@ class _ChatCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(Tk.togetherChatTitle, style: Theme.of(context).textTheme.titleSmall),
+            Text(
+              Tk.togetherChatTitle,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
             const SizedBox(height: 8),
             SizedBox(
               height: 220,
@@ -820,9 +768,8 @@ class _ChatCard extends StatelessWidget {
                   ? Center(
                       child: Text(
                         Tk.togetherChatEmpty,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
                       ),
                     )
                   : ListView.builder(
@@ -886,9 +833,8 @@ class _ChatBubble extends StatelessWidget {
           child: Text(
             message.text,
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: cs.onSurfaceVariant,
-            ),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: cs.onSurfaceVariant),
           ),
         ),
       );
@@ -909,9 +855,8 @@ class _ChatBubble extends StatelessWidget {
             if (!isSelf && message.nickname.isNotEmpty)
               Text(
                 message.nickname,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: cs.onSurfaceVariant),
               ),
             Text(message.text, style: const TextStyle(fontSize: 14)),
           ],
@@ -963,13 +908,6 @@ class _CacheCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            Text(
-              Tk.togetherCacheHint,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: cs.onSurfaceVariant,
-              ),
-            ),
             const SizedBox(height: 10),
             Align(
               alignment: Alignment.centerRight,
@@ -1000,21 +938,22 @@ class _HistorySection extends StatelessWidget {
       children: [
         Text(
           Tk.togetherHistoryTitle,
-          style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 8),
         if (history.isEmpty)
           Text(
             Tk.togetherHistoryEmpty,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: cs.onSurfaceVariant),
           )
         else
           for (final record in history)
-            _HistoryTile(key: ValueKey('together-history-${record.id}'), record: record),
+            _HistoryTile(
+              key: ValueKey('together-history-${record.id}'),
+              record: record,
+            ),
       ],
     );
   }
@@ -1058,9 +997,8 @@ class _HistoryTile extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: Text(
                 Tk.togetherHistoryEmpty,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: cs.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: cs.onSurfaceVariant),
               ),
             )
           else
@@ -1074,9 +1012,8 @@ class _HistoryTile extends StatelessWidget {
                       width: 44,
                       child: Text(
                         _formatClock(event.atMs),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: cs.onSurfaceVariant),
                       ),
                     ),
                     Expanded(

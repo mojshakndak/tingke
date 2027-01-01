@@ -154,9 +154,10 @@ void main() {
 
     expect(find.text(Tk.discoverRecommendedPlaylistsTitle), findsOneWidget);
     expect(find.text('精选华语歌单'), findsOneWidget);
+    // 精简文案：推荐歌单不再显示「来自 X」这类说明。
     expect(
       find.text(Tk.discoverPlaylistFromSource(PlatformType.kugou.displayName)),
-      findsOneWidget,
+      findsNothing,
     );
 
     await tester.tap(find.byKey(const ValueKey('playlist-rec-kugou-pl-1')));

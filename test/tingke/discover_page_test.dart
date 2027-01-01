@@ -159,7 +159,8 @@ void main() {
     final refresh = find.text(RecommendationStrings.refresh);
     await tester.tap(refresh);
     await tester.pumpAndSettle();
-    expect(find.text(RecommendationStrings.updated), findsOneWidget);
+    // 换一批成功后不再显示「已换一批」这类冗余提示。
+    expect(find.text(RecommendationStrings.updated), findsNothing);
     expect(find.text('推荐 1-0').hitTestable(), findsOneWidget);
     expect(find.text('推荐 0-9'), findsNothing);
 
