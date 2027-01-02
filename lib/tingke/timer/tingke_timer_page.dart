@@ -33,7 +33,14 @@ class TingkeTimerPage extends ConsumerWidget {
     final canSwitch = initialized && !isRunning && !hasProgress;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      // 32 是原有留白；MediaQuery.padding.bottom 里带着悬浮 chrome 的高度
+      // （Scaffold extendBody），否则最后一张卡片会被玻璃导航挡掉。
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        32 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         Text(Tk.timerTitle, style: _headlineStyle(context)),
         const SizedBox(height: 16),

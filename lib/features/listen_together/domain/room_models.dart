@@ -113,6 +113,9 @@ class RoomMember {
 class RoomPlaybackState {
   final int version;
   final SongRef? song;
+
+  /// 房主算好的下一首（随机 / 单曲循环时不提供）。成员靠它提前预取音频。
+  final SongRef? nextSong;
   final bool playing;
   final int positionMs;
   final int updatedAtMs;
@@ -121,6 +124,7 @@ class RoomPlaybackState {
   const RoomPlaybackState({
     this.version = 0,
     this.song,
+    this.nextSong,
     this.playing = false,
     this.positionMs = 0,
     this.updatedAtMs = 0,
@@ -131,6 +135,8 @@ class RoomPlaybackState {
     int? version,
     SongRef? song,
     bool clearSong = false,
+    SongRef? nextSong,
+    bool clearNextSong = false,
     bool? playing,
     int? positionMs,
     int? updatedAtMs,
@@ -139,6 +145,7 @@ class RoomPlaybackState {
     return RoomPlaybackState(
       version: version ?? this.version,
       song: clearSong ? null : (song ?? this.song),
+      nextSong: clearNextSong ? null : (nextSong ?? this.nextSong),
       playing: playing ?? this.playing,
       positionMs: positionMs ?? this.positionMs,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
@@ -163,6 +170,7 @@ class RoomPlaybackState {
   Map<String, dynamic> toJson() => {
     'version': version,
     if (song != null) 'song': song!.toJson(),
+    if (nextSong != null) 'nextSong': nextSong!.toJson(),
     'playing': playing,
     'positionMs': positionMs,
     'updatedAtMs': updatedAtMs,
@@ -174,6 +182,7 @@ class RoomPlaybackState {
     return RoomPlaybackState(
       version: _asInt(raw['version']),
       song: SongRef.fromJson(raw['song']),
+      nextSong: SongRef.fromJson(raw['nextSong']),
       playing: raw['playing'] == true,
       positionMs: _asInt(raw['positionMs']),
       updatedAtMs: _asInt(raw['updatedAtMs']),
@@ -333,8 +342,7 @@ class TogetherSessionRecord {
     required this.events,
   });
 
-  int get chatCount =>
-      events.where((event) => event.type == 'chat').length;
+  int get chatCount => events.where((event) => event.type == 'chat').length;
 
   int get songCount => events
       .where((event) => event.type == 'playSong' && event.detail.isNotEmpty)

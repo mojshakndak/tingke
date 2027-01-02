@@ -134,6 +134,9 @@ flutter:
     # root set than the OS; newer DigiCert/GlobalSign chains fail with
     # "unable to get local issuer certificate" until these roots are added.
     - assets/certs/cacert.pem
+    # 磨砂玻璃颗粒纹理（128x128 RGBA 噪声，按设备像素 1:1 平铺）。
+    # GlassSurface 用 DecorationImage(repeat) 叠在 tint 上，见 grain 参数。
+    - assets/textures/frosted_grain.png
 
   # Required by `flutter gen-l10n`: without it the tool refuses to emit
   # AppLocalizations ("Attempted to generate localizations code without having

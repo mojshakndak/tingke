@@ -54,6 +54,11 @@ Future<void> _pumpPlayer(
   required bool mini,
   required bool screen,
 }) async {
+  // 播放页横屏会切到横屏布局；本文件断言的是竖屏布局，固定成竖屏。
+  tester.view.physicalSize = const Size(420, 900);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [playerProvider.overrideWith((ref) => player)],

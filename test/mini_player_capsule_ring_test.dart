@@ -509,12 +509,11 @@ void main() {
       expect(find.byIcon(Icons.play_circle_filled), findsOneWidget);
     });
 
-    testWidgets('the surface honours the two-backdrop budget', (tester) async {
-      // Three forced surfaces stand in for "nav + player + one more": the first
-      // two reserve a backdrop, the third degrades to a tint. This is the
-      // assertion the budget constant is red→green against — lowering
-      // `GlassSurface.maxBackdrops` to 1 makes the *second* one degrade and this
-      // expectation fail.
+    testWidgets('the surface honours the backdrop budget', (tester) async {
+      // 比预算多挂一个强制模糊面：前 `maxBackdrops` 个（导航胶囊 + 迷你播放器
+      // + 弹层）各自占一个名额，多出来的那个退回纯色填充。这条断言是针对预算
+      // 常量的 red→green：把常量调小，前面某一个会先消失。
+      final total = GlassSurface.maxBackdrops + 1;
       await tester.pumpWidget(
         MaterialApp(
           theme: withDesignTokens(AppTheme.light(), DesignStyle.glass),
@@ -522,7 +521,7 @@ void main() {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                for (var i = 0; i < 3; i++)
+                for (var i = 0; i < total; i++)
                   SizedBox(
                     width: 200,
                     height: 40,
@@ -539,12 +538,13 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.byKey(const ValueKey('budget-surface-0')), findsOneWidget);
-      expect(find.byKey(const ValueKey('budget-surface-1')), findsOneWidget);
+      for (var i = 0; i < GlassSurface.maxBackdrops; i++) {
+        expect(find.byKey(ValueKey('budget-surface-$i')), findsOneWidget);
+      }
       expect(
-        find.byKey(const ValueKey('budget-surface-2')),
+        find.byKey(ValueKey('budget-surface-${total - 1}')),
         findsNothing,
-        reason: 'the third surface must fall back to a tinted fill',
+        reason: '超出预算的表面必须退回纯色填充（没有 BackdropFilter）',
       );
       expect(GlassSurface.mountedBlurredSurfaces, GlassSurface.maxBackdrops);
     });

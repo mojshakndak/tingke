@@ -555,7 +555,11 @@ class _FavoritesTab extends ConsumerWidget {
                   )
                 else
                   _songList(ref, state.songs),
-                const SliverToBoxAdapter(child: SizedBox(height: 28)),
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: 28 + MediaQuery.paddingOf(context).bottom,
+                  ),
+                ),
               ],
             ),
           ),
@@ -735,7 +739,12 @@ class _PlaylistsTab extends ConsumerWidget {
       onRefresh: () => _refresh(ref, loggedIn),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          32 + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           Row(
             children: [
@@ -1355,6 +1364,48 @@ class _RankingTab extends ConsumerWidget {
             ],
           ),
         ),
+        // 完整听歌报告（热力图 / 时段 / 歌手榜 / 平台分布）的入口。
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: GestureDetector(
+            key: const Key('open-listening-report'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => unawaited(context.push('/report')),
+            child: TingkeGlassPanel(
+              radius: 18,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  Icon(Icons.insights_rounded, size: 20, color: cs.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          Tk.reportEntry,
+                          style: textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          Tk.reportEntryHint,
+                          style: textTheme.labelSmall?.copyWith(
+                            color: cs.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
         Expanded(
           child: entries.isEmpty
               ? const _EmptyState(
@@ -1364,7 +1415,12 @@ class _RankingTab extends ConsumerWidget {
                 )
               : SongListGlassBackdrop(
                   child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(0, 2, 0, 28),
+                    padding: EdgeInsets.fromLTRB(
+                      0,
+                      2,
+                      0,
+                      28 + MediaQuery.paddingOf(context).bottom,
+                    ),
                     itemCount: entries.length,
                     itemBuilder: (context, index) {
                       final entry = entries[index];

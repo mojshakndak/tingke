@@ -6,6 +6,7 @@ import '../../../core/database/song_record_mapping.dart';
 import '../../../models/artist.dart';
 import '../../../models/platform_type.dart';
 import '../../../models/song.dart';
+import '../domain/listening_heatmap.dart';
 import '../domain/listening_stats.dart';
 
 /// Storage boundary for listening statistics.
@@ -157,7 +158,10 @@ class DriftListeningStatsRepository implements ListeningStatsRepository {
     final artists = await _db.statsDao.topArtists();
     final albums = await _db.statsDao.topAlbums();
     final platforms = await _db.statsDao.platformBreakdown();
-    final days = await _db.statsDao.dailySeries();
+    // 热力图要 53 周（371 天）；默认的 30 天是给旧调用留的。
+    final days = await _db.statsDao.dailySeries(
+      limit: listeningReportDayWindow,
+    );
     final hours = await _db.statsDao.hourHistogram();
     return ListeningStatsReport(
       artists: artists.map(_dimensionOf).toList(),

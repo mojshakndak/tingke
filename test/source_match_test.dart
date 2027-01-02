@@ -680,6 +680,11 @@ void main() {
     testWidgets('换源生效时显示「已换源 · 来自 QQ音乐」', (tester) async {
       final player = _BadgePlayer();
       addTearDown(player.dispose);
+      // 来源角标在竖屏布局里；固定竖屏视口，避免默认 800x600 走横屏布局。
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       await tester.pumpWidget(
         ProviderScope(

@@ -236,6 +236,9 @@ class Tk {
 
   // 一起听
   static const togetherTitle = '一起听';
+  static const togetherNearbyTitle = '附近的房间';
+  static const togetherNearbySearching = '正在搜索同一 Wi-Fi 下的房间…';
+  static const togetherNearbyUnnamed = '未命名房间';
   static const togetherIntro = '两台手机连接同一 Wi-Fi 或热点，输入房间码就能一起听歌、聊天';
   static const togetherNickname = '昵称';
   static const togetherNicknameHint = '对方看到的名字，不填会随机生成';
@@ -358,4 +361,56 @@ class Tk {
   static const accountProfilePlatformsTapHint = '点击展开';
   static String accountProfileLoggedInCount(int count) => '已连接 $count 个平台';
   static const accountProfilePlatformsEmpty = '未连接任何平台';
+
+  // 听歌报告
+  static const reportTitle = '听歌报告';
+  static const reportBack = '返回';
+  static const reportEntry = '查看听歌报告';
+  static const reportEntryHint = '热力图 · 时段分布 · 歌手榜';
+  static const reportTotalDuration = '累计时长';
+  static const reportTotalPlays = '播放次数';
+  static const reportSongCount = '听过的歌';
+  static const reportActiveDays = '活跃天数';
+  static const reportHeatmapTitle = '听歌热力图';
+  static const reportWeekdayHeader = ['一', '二', '三', '四', '五', '六', '日'];
+  static String reportMonthTitle(int year, int month) => '$year年$month月';
+  static const reportPrevMonth = '上个月';
+  static const reportNextMonth = '下个月';
+  static String reportMonthSummary(String duration, int plays, int days) =>
+      '本月 $duration · 播放 $plays 次 · 活跃 $days 天';
+  static const reportMonthEmpty = '这个月没有听歌记录';
+  static const reportLegendLess = '少';
+  static const reportLegendMore = '多';
+  static const reportWeekdayLabels = ['一', '三', '五'];
+  static String reportStreak(int current, int longest) =>
+      '连续 $current 天 · 最长 $longest 天';
+  static String reportMonthLabel(int month) => '$month月';
+  static String reportDateLabel(DateTime date) {
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    return '${date.year}-$month-$day';
+  }
+
+  static String reportDayDetail(String day, String duration, int plays) =>
+      '$day · $duration · 播放 $plays 次';
+  static String reportDayEmpty(String day) => '$day · 没有听歌记录';
+  static String reportDurationText(Duration value) {
+    final total = value.inSeconds < 0 ? 0 : value.inSeconds;
+    final hours = total ~/ 3600;
+    final minutes = (total % 3600) ~/ 60;
+    if (hours > 0) {
+      return minutes > 0 ? '$hours 小时 $minutes 分' : '$hours 小时';
+    }
+    if (minutes > 0) return '$minutes 分钟';
+    return '$total 秒';
+  }
+
+  static const reportHoursTitle = '听歌时段';
+  static String reportHoursPeak(int hour) => '最常在 $hour 点听歌';
+  static const reportTopArtists = '常听歌手';
+  static const reportTopAlbums = '常听专辑';
+  static const reportPlatforms = '平台分布';
+  static const reportTopSongs = '常听歌曲';
+  static const reportNoData = '还没有足够的数据';
+  static const reportLoadFailed = '听歌报告加载失败';
 }

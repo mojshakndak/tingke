@@ -31,6 +31,9 @@ const Key capsuleProgressRingKey = Key('mini-player-capsule-progress-ring');
 /// half-applied material.
 const Key capsuleGlassBlurKey = Key('mini-player-capsule-glass-blur');
 
+/// Identifies the full-width bar's blurred branch (the one the shell mounts).
+const Key miniPlayerBarGlassBlurKey = Key('mini-player-bar-glass-blur');
+
 class MiniPlayerBar extends ConsumerStatefulWidget {
   /// Renders the player as a floating glass capsule instead of the full-width
   /// Material bar.
@@ -139,7 +142,12 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
     );
   }
 
-  /// The pre-existing full-width bar. Do not change its geometry.
+  /// The full-width bar above the navigation capsule.
+  ///
+  /// Geometry is unchanged (64 dp tall, inset by the shell); only the material
+  /// became iOS-style frosted glass. The shell extends the page behind it
+  /// (`extendBody`), so the blur samples live content instead of the static
+  /// aurora, and the rounded corners match the navigation capsule.
   Widget _buildMaterialBar(
     BuildContext context,
     WidgetRef ref,
@@ -147,49 +155,61 @@ class _MiniPlayerBarState extends ConsumerState<MiniPlayerBar> {
     bool isPlaying,
   ) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    // 迷你播放器位于底部导航栏上方，内容不会滚到它后面（下方是静态极光
-    // 背景），实时模糊没有可见收益却会强制每帧离屏合成，这里用等效的
-    // 半透明渐变 + 描边替代 BackdropFilter。
+    const shape = BorderRadius.all(Radius.circular(22));
+    final tint = dark
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.white.withValues(alpha: 0.58);
+    final rim = dark
+        ? Colors.white.withValues(alpha: 0.16)
+        : Colors.white.withValues(alpha: 0.70);
+
     return Container(
-      height: 64,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: dark
-              ? [
-                  Colors.white.withValues(alpha: 0.10),
-                  Colors.white.withValues(alpha: 0.05),
-                ]
-              : [
-                  Colors.white.withValues(alpha: 0.62),
-                  Colors.white.withValues(alpha: 0.40),
-                ],
-        ),
-        border: Border(
-          top: BorderSide(
-            color: Colors.white.withValues(alpha: dark ? 0.16 : 0.7),
-          ),
-        ),
-        boxShadow: [
+      // 高光描边画在玻璃之上：画进填充里会被半透明层吃掉。
+      foregroundDecoration: BoxDecoration(
+        borderRadius: shape,
+        border: Border.all(color: rim),
+      ),
+      child: GlassSurface(
+        borderRadius: shape,
+        sigma: 20,
+        frosted: true,
+        saturation: 1.5,
+        tint: tint,
+        rim: false,
+        blurredKey: miniPlayerBarGlassBlurKey,
+        shadows: [
           BoxShadow(
             color: Theme.of(context).shadowColor.withValues(alpha: 0.10),
-            blurRadius: 12,
-            offset: const Offset(0, -2),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
           ),
         ],
-      ),
-      child: RepaintBoundary(
-        child: Column(
-          children: [
-            const _MiniPlayerProgress(),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: _buildRow(context, ref, song, isPlaying, coverSize: 44),
-              ),
+        // 这层 RepaintBoundary 必须留在玻璃里面：顶部进度条每秒重绘，没有
+        // 它就会连 BackdropFilter 一起重录，整块背景每帧重采样。
+        child: RepaintBoundary(
+          child: SizedBox(
+            height: 64,
+            child: Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 14),
+                  child: _MiniPlayerProgress(),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: _buildRow(
+                      context,
+                      ref,
+                      song,
+                      isPlaying,
+                      coverSize: 44,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

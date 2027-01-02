@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import '../design_tokens.dart';
 import '../glass_surface.dart';
 
+/// 弹层磨砂分支的 key（降级为不透明裁片时不出现）。
+const Key appSheetGlassBlurKey = Key('app-sheet-glass-blur');
+
 /// Shows the redesign's bottom sheet.
 ///
 /// ## Why this widget exists
@@ -123,11 +126,35 @@ class _AppSheetBody extends StatelessWidget {
     );
 
     if (!tokens.glass) {
+      final dark = Theme.of(context).brightness == Brightness.dark;
+      // iOS 磨砂弹层：半透明填充 + 背景模糊，只在 flat 主题的悬浮层上开这一档。
+      // 弹层打开时后面的页面被 barrier 压暗且不能滚动，所以多出来的这一次
+      // 模糊只出现在静态场景里（见 GlassSurface.maxBackdrops）。
+      final tint = tokens.overlay.withValues(alpha: dark ? 0.78 : 0.82);
+      final rim = dark
+          ? Colors.white.withValues(alpha: 0.16)
+          : Colors.white.withValues(alpha: 0.60);
       return SafeArea(
         top: false,
-        child: DecoratedBox(
-          decoration: BoxDecoration(color: tokens.overlay, borderRadius: shape),
-          child: capped,
+        child: Container(
+          foregroundDecoration: BoxDecoration(
+            borderRadius: shape,
+            border: Border.all(color: rim),
+          ),
+          child: GlassSurface(
+            borderRadius: shape,
+            sigma: 24,
+            frosted: true,
+            saturation: 1.5,
+            tint: tint,
+            // 降级（减弱动效 / 无 shader / 预算用尽）时回到不透明裁片：没有
+            // 模糊的半透明填充会变成「透字的纸」，列表文字读不清。
+            fallbackTint: tokens.overlay,
+            rim: false,
+            shadows: const <BoxShadow>[],
+            blurredKey: appSheetGlassBlurKey,
+            child: capped,
+          ),
         ),
       );
     }

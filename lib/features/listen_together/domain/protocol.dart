@@ -140,12 +140,14 @@ class RoomProtocol {
   static Map<String, dynamic> transferRequest({
     required String transferId,
     required SongRef song,
+    bool prefetch = false,
   }) {
     return {
       'v': version,
       'type': typeTransferRequest,
       'transferId': transferId,
       'song': song.toJson(),
+      if (prefetch) 'prefetch': true,
     };
   }
 

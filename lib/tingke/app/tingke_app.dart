@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:tingke/core/design/design_tokens.dart';
+import 'package:tingke/core/design/glass_surface.dart';
 import 'package:tingke/core/theme/app_theme.dart';
 import 'package:tingke/core/theme/ui_style_provider.dart';
 import 'package:tingke/features/auth/presentation/pages/login_page.dart';
@@ -12,6 +13,7 @@ import 'package:tingke/features/library/presentation/pages/import_playlist_page.
 import 'package:tingke/features/player/presentation/pages/queue_page.dart';
 import 'package:tingke/features/player/presentation/screens/player_screen.dart';
 import 'package:tingke/features/player/presentation/widgets/mini_player_bar.dart';
+import 'package:tingke/features/stats/presentation/pages/listening_report_page.dart';
 import 'package:tingke/features/stats/presentation/providers/listening_stats_provider.dart';
 import 'package:tingke/l10n/app_localizations.dart';
 import 'package:tingke/models/platform_type.dart';
@@ -61,6 +63,10 @@ GoRouter createTingkeRouter() {
       GoRoute(
         path: '/settings',
         builder: (context, state) => const TingkeSettingsPage(),
+      ),
+      GoRoute(
+        path: '/report',
+        builder: (context, state) => const ListeningReportPage(),
       ),
     ],
   );
@@ -244,6 +250,10 @@ class _TingkeShellState extends State<TingkeShell> {
     return Scaffold(
       key: const Key('tingke-shell'),
       backgroundColor: Colors.transparent,
+      // 内容延伸到悬浮的导航胶囊 / 迷你播放器下面：磨砂玻璃只有「下面有内容在
+      // 动」才成立。Scaffold 会把 bottomNavigationBar 的高度并进 body 的
+      // MediaQuery.padding.bottom，各 Tab 的滚动容器用这份 padding 给末项留白。
+      extendBody: true,
       body: SafeArea(
         bottom: false,
         child: IndexedStack(
@@ -260,27 +270,30 @@ class _TingkeShellState extends State<TingkeShell> {
           ],
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const MiniPlayerBar(),
-              const SizedBox(height: 8),
-              _TingkeGlassNavBar(
-                selectedIndex: _index,
-                onSelected: (value) {
-                  if (value != _index) {
-                    setState(() {
-                      _index = value;
-                      _visited.add(value);
-                    });
-                  }
-                },
-              ),
-            ],
+      // 两个悬浮磨砂层（迷你播放器 + 导航胶囊）共享同一次背景采样。
+      bottomNavigationBar: BackdropGroup(
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const MiniPlayerBar(),
+                const SizedBox(height: 8),
+                _TingkeGlassNavBar(
+                  selectedIndex: _index,
+                  onSelected: (value) {
+                    if (value != _index) {
+                      setState(() {
+                        _index = value;
+                        _visited.add(value);
+                      });
+                    }
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -326,65 +339,69 @@ class _TingkeGlassNavBar extends StatelessWidget {
         ),
       ];
 
+  /// 真模糊分支的 key（降级为纯色 / 减弱动效时不会出现）。
+  static const Key glassBlurKey = Key('tingke-nav-glass-blur');
+
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final cs = Theme.of(context).colorScheme;
-    final shape = BorderRadius.circular(30);
-    return RepaintBoundary(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: shape,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: dark ? 0.36 : 0.12),
-              blurRadius: 22,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        // 导航栏下方始终是静态极光背景（内容不会滚到它后面），实时模糊
-        // 只是白烧 GPU，改用等效的半透明渐变 + 高光描边。
-        child: Container(
+    const shape = BorderRadius.all(Radius.circular(30));
+    // iOS 磨砂：更透明的填充 + 饱和度增强 + 磨砂颗粒 + 顶部高光描边。
+    // tint 从 0.10/0.58 降到 0.06/0.36：背景透出更多，才有「透明玻璃」的
+    // 感觉；可读性靠模糊与饱和度增强兜住。
+    final tint = dark
+        ? Colors.white.withValues(alpha: 0.06)
+        : Colors.white.withValues(alpha: 0.36);
+    final rim = dark
+        ? Colors.white.withValues(alpha: 0.22)
+        : Colors.white.withValues(alpha: 0.72);
+
+    return Container(
+      // 高光描边画在玻璃之上：画进填充里会被半透明层吃掉。
+      foregroundDecoration: BoxDecoration(
+        borderRadius: shape,
+        border: Border.all(color: rim),
+      ),
+      child: GlassSurface(
+        borderRadius: shape,
+        sigma: 24,
+        frosted: true,
+        saturation: 1.6,
+        grain: 0.34,
+        tint: tint,
+        rim: false,
+        blurredKey: glassBlurKey,
+        shadows: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.36 : 0.12),
+            blurRadius: 22,
+            offset: const Offset(0, 10),
+          ),
+        ],
+        child: SizedBox(
           key: const Key('tingke-bottom-nav'),
           height: 62,
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
-          decoration: BoxDecoration(
-            borderRadius: shape,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: dark
-                  ? [
-                      Colors.white.withValues(alpha: 0.10),
-                      Colors.white.withValues(alpha: 0.05),
-                    ]
-                  : [
-                      Colors.white.withValues(alpha: 0.62),
-                      Colors.white.withValues(alpha: 0.38),
-                    ],
-            ),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: dark ? 0.18 : 0.75),
-            ),
-          ),
-          child: Row(
-            children: [
-              for (var i = 0; i < _items.length; i++)
-                Expanded(
-                  child: _TingkeGlassNavItem(
-                    key: _items[i].key,
-                    icon: selectedIndex == i
-                        ? _items[i].selectedIcon
-                        : _items[i].icon,
-                    label: _items[i].label,
-                    selected: selectedIndex == i,
-                    onTap: () => onSelected(i),
-                    cs: cs,
-                    dark: dark,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+            child: Row(
+              children: [
+                for (var i = 0; i < _items.length; i++)
+                  Expanded(
+                    child: _TingkeGlassNavItem(
+                      key: _items[i].key,
+                      icon: selectedIndex == i
+                          ? _items[i].selectedIcon
+                          : _items[i].icon,
+                      label: _items[i].label,
+                      selected: selectedIndex == i,
+                      onTap: () => onSelected(i),
+                      cs: cs,
+                      dark: dark,
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

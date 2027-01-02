@@ -424,7 +424,11 @@ class _TingkeDiscoverPageState extends ConsumerState<TingkeDiscoverPage> {
               ),
             ),
           ],
-          const SliverToBoxAdapter(child: SizedBox(height: 36)),
+          // 悬浮 chrome（导航胶囊 / 迷你播放器）的高度由 Scaffold 的
+          // extendBody 并进 MediaQuery.padding.bottom，末项要留出这份空间。
+          SliverToBoxAdapter(
+            child: SizedBox(height: 36 + MediaQuery.paddingOf(context).bottom),
+          ),
         ],
       ),
     );

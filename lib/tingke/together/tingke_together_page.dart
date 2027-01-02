@@ -8,6 +8,7 @@ import '../../core/router/player_route.dart';
 import '../../core/utils/snackbar_helper.dart';
 import '../../features/listen_together/application/room_controller.dart';
 import '../../features/listen_together/application/together_state.dart';
+import '../../features/listen_together/data/room_discovery.dart';
 import '../../features/listen_together/domain/room_models.dart';
 import '../glass/tingke_glass.dart';
 import '../l10n/tingke_strings.dart';
@@ -31,6 +32,12 @@ class _TingkeTogetherPageState extends ConsumerState<TingkeTogetherPage> {
   final ScrollController _chatScrollController = ScrollController();
   bool _showManual = false;
 
+  // 附近的房间（同一 Wi-Fi 下的房主每秒广播 presence，这里收下来列表展示）
+  NearbyRoomScanner? _nearbyScanner;
+  StreamSubscription<List<DiscoveredRoom>>? _nearbySub;
+  List<DiscoveredRoom> _nearbyRooms = const <DiscoveredRoom>[];
+  bool _nearbyScanning = false;
+
   @override
   void initState() {
     super.initState();
@@ -52,7 +59,14 @@ class _TingkeTogetherPageState extends ConsumerState<TingkeTogetherPage> {
       if (next.nickname.isNotEmpty && _nicknameController.text.trim().isEmpty) {
         _nicknameController.text = next.nickname;
       }
+      // 进房前必须先停掉扫描：房主的 UDP 应答器要绑同一个端口。
+      if (next.inRoom || next.busy) {
+        unawaited(_stopNearbyScan());
+      } else if (previous != null && (previous.inRoom || previous.busy)) {
+        unawaited(_startNearbyScan());
+      }
     });
+    unawaited(_startNearbyScan());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final nickname = ref.read(togetherControllerProvider).nickname;
@@ -67,6 +81,7 @@ class _TingkeTogetherPageState extends ConsumerState<TingkeTogetherPage> {
 
   @override
   void dispose() {
+    unawaited(_stopNearbyScan());
     _nicknameController.dispose();
     _codeController.dispose();
     _manualController.dispose();
@@ -86,9 +101,58 @@ class _TingkeTogetherPageState extends ConsumerState<TingkeTogetherPage> {
     });
   }
 
+  Future<void> _startNearbyScan() async {
+    if (_nearbyScanning) return;
+    final current = ref.read(togetherControllerProvider);
+    if (current.inRoom || current.busy) return;
+    final controller = ref.read(togetherControllerProvider.notifier);
+    final scanner = NearbyRoomScanner(discoveryPort: controller.discoveryPort);
+    _nearbyScanner = scanner;
+    _nearbyScanning = true;
+    _nearbySub = scanner.rooms.listen((rooms) {
+      if (!mounted) return;
+      setState(() => _nearbyRooms = rooms);
+    });
+    await scanner.start();
+  }
+
+  Future<void> _stopNearbyScan() async {
+    if (!_nearbyScanning && _nearbyScanner == null) return;
+    _nearbyScanning = false;
+    await _nearbySub?.cancel();
+    _nearbySub = null;
+    final scanner = _nearbyScanner;
+    _nearbyScanner = null;
+    if (scanner != null) {
+      await scanner.stop();
+      scanner.dispose();
+    }
+    if (mounted && _nearbyRooms.isNotEmpty) {
+      setState(() => _nearbyRooms = const <DiscoveredRoom>[]);
+    }
+  }
+
   Future<void> _createRoom() async {
+    await _stopNearbyScan();
     final controller = ref.read(togetherControllerProvider.notifier);
     await controller.hostRoom(_nicknameController.text);
+    if (!mounted) return;
+    final state = ref.read(togetherControllerProvider);
+    if (!state.inRoom && !state.busy) unawaited(_startNearbyScan());
+  }
+
+  Future<void> _joinNearby(DiscoveredRoom room) async {
+    await _stopNearbyScan();
+    final controller = ref.read(togetherControllerProvider.notifier);
+    await controller.joinRoom(
+      code: room.code,
+      nickname: _nicknameController.text,
+      manualHost: room.host,
+      manualPort: room.port,
+    );
+    if (!mounted) return;
+    final state = ref.read(togetherControllerProvider);
+    if (!state.inRoom && !state.busy) unawaited(_startNearbyScan());
   }
 
   Future<void> _joinRoom() async {
@@ -110,6 +174,7 @@ class _TingkeTogetherPageState extends ConsumerState<TingkeTogetherPage> {
       host = raw.substring(0, separator);
       port = parsedPort;
     }
+    await _stopNearbyScan();
     final controller = ref.read(togetherControllerProvider.notifier);
     await controller.joinRoom(
       code: code,
@@ -117,6 +182,9 @@ class _TingkeTogetherPageState extends ConsumerState<TingkeTogetherPage> {
       manualHost: host,
       manualPort: port,
     );
+    if (!mounted) return;
+    final state = ref.read(togetherControllerProvider);
+    if (!state.inRoom && !state.busy) unawaited(_startNearbyScan());
   }
 
   void _sendChat() {
@@ -179,7 +247,14 @@ class _TingkeTogetherPageState extends ConsumerState<TingkeTogetherPage> {
     final state = ref.watch(togetherControllerProvider);
     return ListView(
       key: const Key('together-page'),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      // 32 是原有留白；MediaQuery.padding.bottom 里带着悬浮 chrome 的高度
+      // （Scaffold extendBody），否则页面底部会被玻璃导航挡住。
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        32 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         Text(
           Tk.togetherTitle,
@@ -208,9 +283,11 @@ class _TingkeTogetherPageState extends ConsumerState<TingkeTogetherPage> {
             codeController: _codeController,
             manualController: _manualController,
             showManual: _showManual,
+            nearbyRooms: _nearbyRooms,
             onToggleManual: () => setState(() => _showManual = !_showManual),
             onCreate: _createRoom,
             onJoin: _joinRoom,
+            onJoinNearby: _joinNearby,
           ),
           const SizedBox(height: 14),
           _CacheCard(
@@ -294,9 +371,11 @@ class _LobbyView extends StatelessWidget {
     required this.codeController,
     required this.manualController,
     required this.showManual,
+    required this.nearbyRooms,
     required this.onToggleManual,
     required this.onCreate,
     required this.onJoin,
+    required this.onJoinNearby,
   });
 
   final TogetherState state;
@@ -304,9 +383,11 @@ class _LobbyView extends StatelessWidget {
   final TextEditingController codeController;
   final TextEditingController manualController;
   final bool showManual;
+  final List<DiscoveredRoom> nearbyRooms;
   final VoidCallback onToggleManual;
   final VoidCallback onCreate;
   final VoidCallback onJoin;
+  final ValueChanged<DiscoveredRoom> onJoinNearby;
 
   @override
   Widget build(BuildContext context) {
@@ -400,7 +481,92 @@ class _LobbyView extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(height: 14),
+        _NearbyRoomsCard(rooms: nearbyRooms, onJoin: onJoinNearby),
       ],
+    );
+  }
+}
+
+/// 同一 Wi-Fi 下的「附近的房间」：房主每秒广播 presence，点一下直接加入。
+class _NearbyRoomsCard extends StatelessWidget {
+  const _NearbyRoomsCard({required this.rooms, required this.onJoin});
+
+  final List<DiscoveredRoom> rooms;
+  final ValueChanged<DiscoveredRoom> onJoin;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return TingkeGlassPanel(
+      padding: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.wifi_tethering_rounded, size: 18, color: cs.primary),
+                const SizedBox(width: 8),
+                Text(Tk.togetherNearbyTitle, style: textTheme.titleSmall),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (rooms.isEmpty)
+              Text(
+                Tk.togetherNearbySearching,
+                key: const Key('together-nearby-empty'),
+                style: textTheme.bodySmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                ),
+              )
+            else
+              for (final room in rooms)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: OutlinedButton(
+                    key: ValueKey('together-nearby-${room.code}'),
+                    onPressed: () => onJoin(room),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.headphones_rounded,
+                          size: 18,
+                          color: cs.primary,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            room.nickname.isEmpty
+                                ? Tk.togetherNearbyUnnamed
+                                : room.nickname,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        Text(
+                          room.code,
+                          style: textTheme.labelLarge?.copyWith(
+                            color: cs.primary,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.2,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+          ],
+        ),
+      ),
     );
   }
 }

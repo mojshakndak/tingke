@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
@@ -54,7 +55,8 @@ class TogetherController extends StateNotifier<TogetherState> {
        _now = now ?? DateTime.now,
        _codeGenerator = codeGenerator ?? _randomRoomCode,
        _connector =
-           connector ?? RoomConnector(finder: RoomFinder(discoveryPort: discoveryPort)),
+           connector ??
+           RoomConnector(finder: RoomFinder(discoveryPort: discoveryPort)),
        _serverFactory = serverFactory ?? _defaultServerFactory,
        super(const TogetherState()) {
     _cacheStore = TogetherCacheStore(tempDir: _relayTempDir);
@@ -102,6 +104,23 @@ class TogetherController extends StateNotifier<TogetherState> {
   int? _pendingPingT0;
   int _bestRttMs = 1 << 30;
   int _clockOffsetMs = 0;
+
+  // 连接稳定性：成员侧心跳看门狗 + 掉线自动重连
+  Timer? _livenessTimer;
+  int _lastHostMessageAtMs = 0;
+  bool _reconnecting = false;
+  String? _lastHostAddress;
+  int? _lastHostPort;
+  int _welcomeCount = 0;
+
+  // 预取：离歌曲结束 10 秒时向房主要下一首
+  Timer? _preloadTimer;
+  final Set<String> _prefetchedKeys = <String>{};
+  bool _pendingRequestPrefetch = false;
+  bool _incomingIsPrefetch = false;
+
+  /// 传歌进度刷新节流：每个分片都改 state 会让整个房间页跟着重建。
+  int _lastIncomingProgressAtMs = 0;
 
   TogetherRole? _role;
   String _clientId = '';
@@ -344,6 +363,8 @@ class TogetherController extends StateNotifier<TogetherState> {
         return;
       }
 
+      _lastHostAddress = found.host;
+      _lastHostPort = found.port;
       final link = await _connector.connect(
         host: found.host,
         port: found.port,
@@ -549,10 +570,7 @@ class TogetherController extends StateNotifier<TogetherState> {
     return null;
   }
 
-  void _handleHostPeerMessage(
-    _HostPeer peer,
-    Map<String, dynamic> message,
-  ) {
+  void _handleHostPeerMessage(_HostPeer peer, Map<String, dynamic> message) {
     if (!mounted || _role != TogetherRole.host) return;
     if (!peer.identified) {
       _handleHostHello(peer, message);
@@ -568,9 +586,7 @@ class TogetherController extends StateNotifier<TogetherState> {
         unawaited(_handleHostPeerLeft(peer));
       case RoomProtocol.typePing:
         final t0 = message['t0'];
-        peer.link.send(
-          RoomProtocol.pong(t0 is num ? t0.toInt() : 0, _nowMs()),
-        );
+        peer.link.send(RoomProtocol.pong(t0 is num ? t0.toInt() : 0, _nowMs()));
       case RoomProtocol.typeTransferRequest:
       case RoomProtocol.typeTransferBegin:
       case RoomProtocol.typeTransferEnd:
@@ -717,9 +733,7 @@ class TogetherController extends StateNotifier<TogetherState> {
       case TogetherControlOp.pause:
         await _actions.pause();
       case TogetherControlOp.seek:
-        await _actions.seek(
-          Duration(milliseconds: request.positionMs ?? 0),
-        );
+        await _actions.seek(Duration(milliseconds: request.positionMs ?? 0));
       case TogetherControlOp.next:
         await _actions.skipToNext();
       case TogetherControlOp.previous:
@@ -794,10 +808,7 @@ class TogetherController extends StateNotifier<TogetherState> {
     final nickname = peer.nickname;
     _peerNickname = '';
     final hostMember = state.members.where((member) => member.isHost).toList();
-    state = state.copyWith(
-      members: hostMember,
-      hasPeer: false,
-    );
+    state = state.copyWith(members: hostMember, hasPeer: false);
     _emitSystem(
       '$nickname ${Tk.togetherSystemLeft}',
       broadcast: false,
@@ -852,9 +863,7 @@ class TogetherController extends StateNotifier<TogetherState> {
       );
     }
     if (broadcast) {
-      _sendToGuest(
-        RoomProtocol.system(id: id, text: text, sentAtMs: nowMs),
-      );
+      _sendToGuest(RoomProtocol.system(id: id, text: text, sentAtMs: nowMs));
     }
   }
 
@@ -899,6 +908,7 @@ class TogetherController extends StateNotifier<TogetherState> {
 
   void _handleHostMessage(Map<String, dynamic> message) {
     if (!mounted) return;
+    _lastHostMessageAtMs = _nowMs();
     final type = RoomProtocol.typeOf(message);
     switch (type) {
       case RoomProtocol.typeWelcome:
@@ -941,6 +951,7 @@ class TogetherController extends StateNotifier<TogetherState> {
     final host = members.where((member) => member.isHost).firstOrNull;
     if (host != null) _peerNickname = host.nickname;
     final wasJoining = state.phase == TogetherPhase.joining;
+    _welcomeCount++;
     state = state.copyWith(
       phase: TogetherPhase.connected,
       role: TogetherRole.guest,
@@ -954,23 +965,20 @@ class TogetherController extends StateNotifier<TogetherState> {
       error: null,
       clearError: true,
     );
+    unawaited(_actions.setRoomPlaybackMode(true));
     if (wasJoining) {
-      unawaited(_actions.setRoomPlaybackMode(true));
       _startSession(role: 'guest');
       _appendEvent(
-        TogetherEventRecord(
-          atMs: _nowMs(),
-          type: 'join',
-          actor: _selfNickname,
-        ),
+        TogetherEventRecord(atMs: _nowMs(), type: 'join', actor: _selfNickname),
       );
-      unawaited(_syncBaselineAndApply(playback));
       _startPing();
-      final completer = _joinCompleter;
-      _joinCompleter = null;
-      if (completer != null && !completer.isCompleted) {
-        completer.complete();
-      }
+      _startPreloadTimer();
+    }
+    unawaited(_syncBaselineAndApply(playback));
+    final completer = _joinCompleter;
+    _joinCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
     }
   }
 
@@ -983,10 +991,7 @@ class TogetherController extends StateNotifier<TogetherState> {
     }
     if (!mounted) return;
     if (playback.song != null) {
-      await _bridge.applyRemote(
-        playback,
-        clockOffsetMs: state.clockOffsetMs,
-      );
+      await _bridge.applyRemote(playback, clockOffsetMs: state.clockOffsetMs);
     }
   }
 
@@ -1068,10 +1073,21 @@ class TogetherController extends StateNotifier<TogetherState> {
     _pingTimer?.cancel();
     _bestRttMs = 1 << 30;
     _sendPing();
-    _pingTimer = Timer.periodic(
-      const Duration(seconds: 5),
-      (_) => _sendPing(),
-    );
+    _pingTimer = Timer.periodic(const Duration(seconds: 5), (_) => _sendPing());
+    _startLivenessWatch();
+  }
+
+  /// 15 秒没收到房主的任何消息就判定掉线（TCP 半开时连接不会自己报错）。
+  void _startLivenessWatch() {
+    _livenessTimer?.cancel();
+    _lastHostMessageAtMs = _nowMs();
+    _livenessTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || state.phase != TogetherPhase.connected) return;
+      if (_reconnecting) return;
+      if (_nowMs() - _lastHostMessageAtMs > 15000) {
+        _handleGuestLinkClosed();
+      }
+    });
   }
 
   void _sendPing() {
@@ -1082,10 +1098,48 @@ class TogetherController extends StateNotifier<TogetherState> {
     link.send(RoomProtocol.ping(t0));
   }
 
+  /// 离当前歌曲结束还有这么久时，提前向房主要下一首的音频。
+  static const int prefetchLeadMs = 10000;
+
+  void _startPreloadTimer() {
+    _preloadTimer?.cancel();
+    _preloadTimer = Timer.periodic(
+      const Duration(seconds: 1),
+      (_) => _maybePrefetchNext(),
+    );
+  }
+
+  void _maybePrefetchNext() {
+    if (_role != TogetherRole.guest || state.phase != TogetherPhase.connected) {
+      return;
+    }
+    final playback = state.playback;
+    final song = playback.song;
+    final next = playback.nextSong;
+    if (song == null || next == null || !playback.playing) return;
+    if (song.sameTrack(next)) return;
+    final key = '${next.platform}:${next.id}';
+    if (_prefetchedKeys.contains(key)) return;
+    final durationMs = song.durationMs;
+    if (durationMs <= 0) return;
+    final positionMs = playback.expectedPositionMs(
+      localNowMs: _nowMs(),
+      clockOffsetMs: state.clockOffsetMs,
+    );
+    if (durationMs - positionMs > prefetchLeadMs) return;
+    if (_pendingRequestId != null ||
+        _incomingSink != null ||
+        _incomingTransferId != null) {
+      return;
+    }
+    _requestTransferFor(next, prefetch: true);
+  }
+
   void _handleGuestLinkClosed() {
     if (!mounted) return;
     if (state.phase == TogetherPhase.connected) {
-      unawaited(_handleHostEndedRoom());
+      if (_reconnecting) return;
+      unawaited(_reconnectGuest());
       return;
     }
     if (state.phase == TogetherPhase.joining) {
@@ -1095,6 +1149,107 @@ class TogetherController extends StateNotifier<TogetherState> {
         completer.complete();
       }
     }
+  }
+
+  /// 成员掉线后自动重连：退避 0.5s / 1s / 2s 重试，用同一个 clientId 重新 hello。
+  ///
+  /// 房主端同 clientId 的 hello 会替换旧连接，所以重连后仍算同一位成员；
+  /// 三次都失败才按「房主结束房间」收尾。
+  Future<void> _reconnectGuest() async {
+    final host = _lastHostAddress;
+    final port = _lastHostPort;
+    if (host == null || port == null) {
+      await _handleHostEndedRoom();
+      return;
+    }
+    _reconnecting = true;
+    var reconnected = false;
+    try {
+      // 断线期间没传完的音频作废。
+      await _abortOutgoing(sendAbort: false);
+      await _cleanupIncoming(deleteFile: true);
+      _resetTransferState();
+      await _guestSub?.cancel();
+      _guestSub = null;
+      await _guestBinarySub?.cancel();
+      _guestBinarySub = null;
+      final oldLink = _guestLink;
+      _guestLink = null;
+      if (oldLink != null) {
+        try {
+          await oldLink.close();
+        } catch (_) {
+          // 旧连接已断，忽略。
+        }
+      }
+      const delays = <Duration>[
+        Duration(milliseconds: 500),
+        Duration(seconds: 1),
+        Duration(seconds: 2),
+      ];
+      for (final delay in delays) {
+        await Future<void>.delayed(delay);
+        if (!mounted || state.phase != TogetherPhase.connected) break;
+        try {
+          final link = await _connector.connect(
+            host: host,
+            port: port,
+            code: state.roomCode,
+          );
+          if (!mounted || state.phase != TogetherPhase.connected) {
+            await link.close();
+            break;
+          }
+          final before = _welcomeCount;
+          _guestLink = link;
+          final completer = Completer<void>();
+          _joinCompleter = completer;
+          _guestSub = link.messages.listen(
+            _handleHostMessage,
+            onDone: _handleGuestLinkClosed,
+            onError: (_) => _handleGuestLinkClosed(),
+          );
+          _guestBinarySub = link.binaryMessages.listen(
+            (chunk) => _handleIncomingBinary(chunk, from: link),
+            onError: (_) {},
+          );
+          link.send(
+            RoomProtocol.hello(
+              code: state.roomCode,
+              clientId: _clientId,
+              nickname: _selfNickname,
+            ),
+          );
+          await completer.future.timeout(
+            const Duration(seconds: 4),
+            onTimeout: () {},
+          );
+          if (_welcomeCount > before && mounted && _guestLink == link) {
+            reconnected = true;
+            break;
+          }
+          // 这次握手没成功：清掉这条连接，等下一次退避。
+          await _guestSub?.cancel();
+          _guestSub = null;
+          await _guestBinarySub?.cancel();
+          _guestBinarySub = null;
+          if (_guestLink == link) _guestLink = null;
+          try {
+            await link.close();
+          } catch (_) {
+            // 已关闭忽略。
+          }
+          _joinCompleter = null;
+        } catch (_) {
+          // 连接被拒绝/超时：等下一次退避。
+        }
+      }
+    } finally {
+      _reconnecting = false;
+    }
+    if (reconnected) return;
+    if (!mounted || state.phase != TogetherPhase.connected) return;
+    await _handleHostEndedRoom();
   }
 
   Future<void> _handleHostEndedRoom() async {
@@ -1146,11 +1301,27 @@ class TogetherController extends StateNotifier<TogetherState> {
     return RoomPlaybackState(
       version: version,
       song: song == null ? null : SongRef.fromSong(song),
+      nextSong: _nextSongOf(playerState),
       playing: playerState.isPlaying,
       positionMs: playerState.position.inMilliseconds,
       updatedAtMs: _nowMs(),
       actor: actor,
     );
+  }
+
+  /// 房主的下一首：随机播放无法预知、单曲循环还是同一首，这两种情况不预取。
+  SongRef? _nextSongOf(PlayerState playerState) {
+    final list = playerState.playlist;
+    final index = playerState.currentIndex;
+    if (list.isEmpty || index < 0 || index >= list.length) return null;
+    if (playerState.isShuffle || playerState.repeatMode == RepeatMode.one) {
+      return null;
+    }
+    if (index + 1 < list.length) return SongRef.fromSong(list[index + 1]);
+    if (playerState.repeatMode == RepeatMode.all) {
+      return SongRef.fromSong(list.first);
+    }
+    return null;
   }
 
   TogetherEventRecord? _inferEvent(
@@ -1367,14 +1538,16 @@ class TogetherController extends StateNotifier<TogetherState> {
     _requestTransferFor(song);
   }
 
-  void _requestTransferFor(SongRef song) {
+  void _requestTransferFor(SongRef song, {bool prefetch = false}) {
     if (!mounted) return;
     final link = _peerLink;
     if (link == null) return;
     final key = '${song.platform}:${song.id}';
     if (_requestedTransferKey == key) return;
+    if (prefetch && _prefetchedKeys.contains(key)) return;
     if (_pendingRequestId != null || _incomingSink != null) return;
     _requestedTransferKey = key;
+    _pendingRequestPrefetch = prefetch;
     final transferId = 'req_${_clientId}_${_nowMs()}_${_counter++}';
     _pendingRequestId = transferId;
     _pendingRequestSong = song;
@@ -1386,7 +1559,13 @@ class TogetherController extends StateNotifier<TogetherState> {
         waiting: true,
       ),
     );
-    link.send(RoomProtocol.transferRequest(transferId: transferId, song: song));
+    link.send(
+      RoomProtocol.transferRequest(
+        transferId: transferId,
+        song: song,
+        prefetch: prefetch,
+      ),
+    );
   }
 
   Future<void> _handleTransferRequest(
@@ -1396,8 +1575,12 @@ class TogetherController extends StateNotifier<TogetherState> {
     final transferId = message['transferId']?.toString() ?? '';
     final song = SongRef.fromJson(message['song']);
     if (transferId.isEmpty || song == null) return;
+    final prefetch = message['prefetch'] == true;
     final current = state.playback.song;
-    if (current == null || !current.sameTrack(song)) {
+    final isCurrent = current != null && current.sameTrack(song);
+    final next = state.playback.nextSong;
+    final isNext = prefetch && next != null && next.sameTrack(song);
+    if (!isCurrent && !isNext) {
       link.send(
         RoomProtocol.transferUnavailable(transferId: transferId, song: song),
       );
@@ -1457,22 +1640,35 @@ class TogetherController extends StateNotifier<TogetherState> {
         totalBytes: total,
       ),
     );
+    // 攒成 256KB 的大帧再发：WebSocket 帧数少一个数量级，写盘更连续。
+    const chunkTarget = 256 * 1024;
+    final buffer = BytesBuilder(copy: false);
+    var lastProgressAtMs = 0;
+
+    void flushBuffer() {
+      if (buffer.isEmpty) return;
+      link.sendBinary(buffer.takeBytes());
+    }
+
     _outgoingSub = source.bytes.listen(
       (chunk) {
         if (_outgoingTransferId != transferId) return;
         if (chunk.isEmpty) return;
-        link.sendBinary(chunk);
+        buffer.add(chunk);
+        if (buffer.length >= chunkTarget) flushBuffer();
         _outgoingSent += chunk.length;
+        final nowMs = _nowMs();
+        if (nowMs - lastProgressAtMs < 100) return;
+        lastProgressAtMs = nowMs;
         if (mounted && state.transfer?.transferId == transferId) {
           state = state.copyWith(
-            transfer: state.transfer!.copyWith(
-              transferredBytes: _outgoingSent,
-            ),
+            transfer: state.transfer!.copyWith(transferredBytes: _outgoingSent),
           );
         }
       },
       onDone: () {
         if (_outgoingTransferId != transferId) return;
+        flushBuffer();
         link.send(
           RoomProtocol.transferEnd(
             transferId: transferId,
@@ -1545,6 +1741,9 @@ class TogetherController extends StateNotifier<TogetherState> {
     try {
       sink.add(chunk);
       _incomingReceived += chunk.length;
+      final nowMs = _nowMs();
+      if (nowMs - _lastIncomingProgressAtMs < 100) return;
+      _lastIncomingProgressAtMs = nowMs;
       final current = state.transfer;
       if (mounted &&
           current != null &&
@@ -1566,13 +1765,17 @@ class TogetherController extends StateNotifier<TogetherState> {
     final song = SongRef.fromJson(message['song']);
     if (transferId.isEmpty || song == null) return;
     if (_pendingRequestId != null && transferId != _pendingRequestId) return;
+    final prefetch = _pendingRequestPrefetch && transferId == _pendingRequestId;
     final currentSong = state.playback.song;
-    if (currentSong == null || !currentSong.sameTrack(song)) {
+    final isCurrent = currentSong != null && currentSong.sameTrack(song);
+    final isNext = prefetch && state.playback.nextSong?.sameTrack(song) == true;
+    if (!isCurrent && !isNext) {
       link.send(
         RoomProtocol.transferAbort(transferId: transferId, reason: 'stale'),
       );
       return;
     }
+    _incomingIsPrefetch = prefetch;
 
     // 旧传输先摘下来异步清理，新传输的身份在任何 await 之前同步登记，
     // 这样紧随 begin 之后到达的二进制分片一定会落入本次传输的缓存/文件。
@@ -1740,17 +1943,18 @@ class TogetherController extends StateNotifier<TogetherState> {
       _appendLocalSystem(Tk.togetherTransferFailed);
       return;
     }
-    sharedFiles.register(
-      platform: song.platform,
-      id: song.id,
-      path: file.path,
-    );
+    sharedFiles.register(platform: song.platform, id: song.id, path: file.path);
+    _prefetchedKeys.add('${song.platform}:${song.id}');
+    final wasPrefetch = _incomingIsPrefetch;
+    _incomingIsPrefetch = false;
     if (!mounted) return;
     state = state.copyWith(transfer: null, clearTransfer: true);
-    _appendLocalSystem(Tk.togetherSystemTransferDone(song.name));
     final playback = state.playback;
     if (playback.song != null && playback.song!.sameTrack(song)) {
+      _appendLocalSystem(Tk.togetherSystemTransferDone(song.name));
       unawaited(_replayWithLocalCopy(playback));
+    } else if (!wasPrefetch) {
+      _appendLocalSystem(Tk.togetherSystemTransferDone(song.name));
     }
   }
 
@@ -1793,15 +1997,13 @@ class TogetherController extends StateNotifier<TogetherState> {
     }
   }
 
-  void _handleTransferUnavailable(
-    RoomLink link,
-    Map<String, dynamic> message,
-  ) {
+  void _handleTransferUnavailable(RoomLink link, Map<String, dynamic> message) {
     final transferId = message['transferId']?.toString() ?? '';
     if (_pendingRequestId != transferId) return;
     final song = SongRef.fromJson(message['song']) ?? _pendingRequestSong;
     _pendingRequestId = null;
     _pendingRequestSong = null;
+    _pendingRequestPrefetch = false;
     if (mounted) {
       state = state.copyWith(transfer: null, clearTransfer: true);
     }
@@ -1820,6 +2022,7 @@ class TogetherController extends StateNotifier<TogetherState> {
     _incomingLink = null;
     _incomingReceived = 0;
     _incomingExpectedBytes = null;
+    _incomingIsPrefetch = false;
     _pendingBinaryChunks.clear();
     await _disposeIncoming(sink, file, prepare, deleteFile: deleteFile);
   }
@@ -1866,6 +2069,8 @@ class TogetherController extends StateNotifier<TogetherState> {
     _requestedTransferKey = null;
     _pendingRequestId = null;
     _pendingRequestSong = null;
+    _pendingRequestPrefetch = false;
+    _incomingIsPrefetch = false;
   }
 
   Future<void> _clearRelayFiles() async {
@@ -1905,6 +2110,14 @@ class TogetherController extends StateNotifier<TogetherState> {
     _pingTimer?.cancel();
     _pingTimer = null;
     _pendingPingT0 = null;
+    _livenessTimer?.cancel();
+    _livenessTimer = null;
+    _preloadTimer?.cancel();
+    _preloadTimer = null;
+    _reconnecting = false;
+    _prefetchedKeys.clear();
+    _pendingRequestPrefetch = false;
+    _incomingIsPrefetch = false;
     await _guestSub?.cancel();
     _guestSub = null;
     await _guestBinarySub?.cancel();
@@ -1949,6 +2162,8 @@ class TogetherController extends StateNotifier<TogetherState> {
   @override
   void dispose() {
     _pingTimer?.cancel();
+    _livenessTimer?.cancel();
+    _preloadTimer?.cancel();
     final server = _server;
     if (server != null) {
       unawaited(server.stop());
