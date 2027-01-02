@@ -18,7 +18,7 @@ class AppConstants {
   static const String appName = '听刻';
 
   /// Keep in sync with the display version in `pubspec.yaml`.
-  static const String appVersion = 'v1.15.0';
+  static const String appVersion = 'v1.16.0';
 
   /// Image cache budget, applied by `main.dart` to
   /// `PaintingBinding.instance.imageCache.maximumSizeBytes`.
